@@ -1,0 +1,28 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+# Node
+node_modules/
+frontend/dist/
+frontend/coverage/
+frontend/playwright-report/
+frontend/test-results/
+# Env and data
+.env
+.env.*
+!.env.example
+data/cache/
+data/downloads/
+evals/out/
+*.apkg
+# Editors
+.idea/
+.vscode/
+.DS_Store
