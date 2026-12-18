@@ -24,7 +24,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        app.state.resources = AppState.create(settings)
+        app.state.resources = await AppState.create(settings)
+        try:
+            await app.state.resources.storage.ensure_bucket()
+        except Exception as exc:
+            log.warning("bucket_check_failed", error=str(exc))
         log.info("startup", env=settings.env, version=__version__)
         try:
             yield
