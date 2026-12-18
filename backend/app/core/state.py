@@ -2,11 +2,12 @@
 
 from dataclasses import dataclass
 
-from redis.asyncio import Redis
+from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
 from app.db.session import make_engine, make_sessionmaker
+from app.providers.storage import ObjectStorage
 
 
 @dataclass
@@ -14,16 +15,20 @@ class AppState:
     settings: Settings
     engine: AsyncEngine
     sessionmaker: async_sessionmaker[AsyncSession]
-    redis: Redis
+    redis: ArqRedis
+    storage: ObjectStorage
 
     @classmethod
-    def create(cls, settings: Settings) -> "AppState":
+    async def create(cls, settings: Settings) -> "AppState":
         engine = make_engine(settings)
+        # Lazily connected so the api starts (and reports not-ready) while Redis is down.
+        redis = ArqRedis.from_url(settings.redis_url)
         return cls(
             settings=settings,
             engine=engine,
             sessionmaker=make_sessionmaker(engine),
-            redis=Redis.from_url(settings.redis_url, decode_responses=False),
+            redis=redis,
+            storage=ObjectStorage(settings),
         )
 
     async def close(self) -> None:

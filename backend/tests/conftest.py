@@ -24,16 +24,21 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 
 
+MINIO_IMAGE = "chainguard/minio:latest"
+
+
 @dataclass
 class Infra:
     database_url: str
     redis_url: str
+    s3_endpoint: str
 
 
 @pytest.fixture(scope="session")
 def infra() -> Iterator[Infra]:
     db_url = os.environ.get("CLIPZH_TEST_DATABASE_URL")
     redis_url = os.environ.get("CLIPZH_TEST_REDIS_URL")
+    s3_endpoint = os.environ.get("CLIPZH_TEST_S3_ENDPOINT")
     containers: list[object] = []
     if not db_url:
         from testcontainers.postgres import PostgresContainer
@@ -49,6 +54,13 @@ def infra() -> Iterator[Infra]:
         rc.start()
         containers.append(rc)
         redis_url = f"redis://{rc.get_container_host_ip()}:{rc.get_exposed_port(6379)}/0"
+    if not s3_endpoint:
+        from testcontainers.minio import MinioContainer
+
+        mc = MinioContainer(MINIO_IMAGE)
+        mc.start()
+        containers.append(mc)
+        s3_endpoint = f"http://{mc.get_container_host_ip()}:{mc.get_exposed_port(9000)}"
     env = {**os.environ, "CLIPZH_DATABASE_URL": db_url}
     subprocess.run(
         [sys.executable, "-m", "alembic", "upgrade", "head"],
@@ -58,7 +70,7 @@ def infra() -> Iterator[Infra]:
         capture_output=True,
     )
     try:
-        yield Infra(database_url=db_url, redis_url=redis_url)
+        yield Infra(database_url=db_url, redis_url=redis_url, s3_endpoint=s3_endpoint)
     finally:
         for c in containers:
             c.stop()  # type: ignore[attr-defined]
@@ -70,6 +82,8 @@ def settings(infra: Infra) -> Settings:
         env="test",
         database_url=infra.database_url,
         redis_url=infra.redis_url,
+        s3_endpoint_url=infra.s3_endpoint,
+        s3_bucket="clipzh-test",
         log_json=False,
         log_level="WARNING",
         db_pool_size=5,
@@ -89,7 +103,8 @@ USER_TABLES = (
 
 @pytest.fixture
 async def app_state(settings: Settings) -> AsyncIterator[AppState]:
-    state = AppState.create(settings)
+    state = await AppState.create(settings)
+    await state.storage.ensure_bucket()
     async with state.engine.begin() as conn:
         await conn.execute(text(f"TRUNCATE {USER_TABLES} CASCADE"))
     await state.redis.flushdb()
@@ -120,3 +135,47 @@ async def raw_engine(infra: Infra) -> AsyncIterator[object]:
     engine = create_async_engine(infra.database_url)
     yield engine
     await engine.dispose()
+
+
+def _ffmpeg(*args: str) -> None:
+    subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", *args], check=True)  # noqa: S603, S607
+
+
+@pytest.fixture(scope="session")
+def media_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Small synthetic media files generated with ffmpeg."""
+    d = tmp_path_factory.mktemp("media")
+    tone = ["-f", "lavfi", "-i", "sine=frequency=440:duration=3"]
+    _ffmpeg(*tone, str(d / "tone.wav"))
+    _ffmpeg(*tone, "-c:a", "libmp3lame", str(d / "tone.mp3"))
+    _ffmpeg(*tone, "-c:a", "aac", str(d / "tone.m4a"))
+    _ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=320x240:d=3",
+        *tone,
+        "-shortest",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        "-c:a",
+        "aac",
+        str(d / "clip.mp4"),
+    )
+    _ffmpeg(
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=320x240:d=3",
+        "-an",
+        "-c:v",
+        "libx264",
+        "-pix_fmt",
+        "yuv420p",
+        str(d / "silent.mp4"),
+    )
+    _ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=8", str(d / "long.wav"))
+    (d / "notes.txt").write_text("not a video at all\n" * 100)
+    return d
