@@ -18,11 +18,12 @@ from sqlalchemy import select
 
 from app.core.logging import get_logger
 from app.core.metrics import JOB_DURATION, JOB_FAILURES, JOBS_COMPLETED
-from app.models import Clip, ClipStage, ClipStatus, Job
+from app.models import Clip, ClipStage, ClipStatus, Job, Segment
 from app.providers.asr import AsrProvider, AsrSegment
 from app.providers.ocr import OcrProvider
 from app.services.media import MediaError, extract_audio, extract_frames
 from app.services.merge import merge
+from app.services.nlp import analyze_segments, get_segmenter
 from app.services.ocr_track import OcrSegment, track
 from app.services.transcript import SegmentDraft, replace_segments
 from app.workers.context import WorkerContext
@@ -107,12 +108,39 @@ async def stage_merge(ctx: WorkerContext, run: JobRun) -> None:
     run.artifacts["segments"] = len(drafts)
 
 
+async def stage_analyze(ctx: WorkerContext, run: JobRun) -> None:
+    async with ctx.sessionmaker() as s:
+        segments = list(
+            (
+                await s.execute(
+                    select(Segment).where(Segment.clip_id == run.clip_id).order_by(Segment.idx)
+                )
+            ).scalars()
+        )
+        segmenter = await get_segmenter(s, ctx.settings.jieba_user_dict)
+        await analyze_segments(s, segments, segmenter, ctx.providers.get("llm"))
+        await s.commit()
+
+
+async def reanalyze_segment(ctx: WorkerContext, segment_id: uuid.UUID) -> str:
+    """Re-run analysis for one edited segment only."""
+    async with ctx.sessionmaker() as s:
+        seg = await s.get(Segment, segment_id)
+        if seg is None:
+            return "missing"
+        segmenter = await get_segmenter(s, ctx.settings.jieba_user_dict)
+        await analyze_segments(s, [seg], segmenter, ctx.providers.get("llm"))
+        await s.commit()
+    return "done"
+
+
 # (stage, function, progress at completion)
 STAGES: list[tuple[ClipStage, Stage, float]] = [
     (ClipStage.extracting_audio, stage_extract_audio, 0.15),
     (ClipStage.transcribing, stage_transcribe, 0.45),
     (ClipStage.ocr, stage_ocr, 0.6),
     (ClipStage.merging, stage_merge, 0.7),
+    (ClipStage.analyzing, stage_analyze, 0.95),
 ]
 
 

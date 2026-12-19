@@ -4,6 +4,7 @@ from typing import Any
 
 from app.core.config import Settings
 from app.providers.asr import AsrProvider, FakeAsr, FasterWhisperAsr
+from app.providers.llm import FakeLlm, LlmProvider, OllamaLlm, OpenAICompatibleLlm
 from app.providers.ocr import FakeOcr, NoOcr, OcrProvider, PaddleOcr
 
 
@@ -26,5 +27,22 @@ def build_ocr(settings: Settings) -> OcrProvider:
     return PaddleOcr(settings.device)
 
 
+def build_llm(settings: Settings) -> LlmProvider:
+    if settings.llm_provider == "fake":
+        return FakeLlm()
+    if settings.llm_provider == "ollama":
+        return OllamaLlm(settings.llm_base_url, settings.llm_model, settings.llm_timeout_s)
+    return OpenAICompatibleLlm(
+        settings.llm_base_url,
+        settings.llm_api_key.get_secret_value(),
+        settings.llm_model,
+        settings.llm_timeout_s,
+    )
+
+
 def load_providers(settings: Settings) -> dict[str, Any]:
-    return {"asr": build_asr(settings), "ocr": build_ocr(settings)}
+    return {
+        "asr": build_asr(settings),
+        "ocr": build_ocr(settings),
+        "llm": build_llm(settings),
+    }

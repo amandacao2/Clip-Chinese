@@ -101,6 +101,25 @@ USER_TABLES = (
 )
 
 
+@pytest.fixture(scope="session", autouse=True)
+async def reference_data(settings: Settings) -> None:
+    """CC-CEDICT (bundled, ~120k entries) and a small HSK sample, loaded once per session
+    before anything builds the process-wide segmenter."""
+    import json
+
+    from app.db.session import make_engine, make_sessionmaker
+    from app.seed.reference import load_cedict, load_hsk, parse_hsk
+
+    engine = make_engine(settings)
+    sm = make_sessionmaker(engine)
+    async with sm() as s:
+        await load_cedict(s)
+    async with sm() as s:
+        data = json.loads((Path(__file__).parent / "data" / "hsk_sample.json").read_text())
+        await load_hsk(s, parse_hsk(data))
+    await engine.dispose()
+
+
 @pytest.fixture
 async def app_state(settings: Settings) -> AsyncIterator[AppState]:
     state = await AppState.create(settings)
