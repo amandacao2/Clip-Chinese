@@ -13,7 +13,15 @@ from sqlalchemy import select
 
 @pytest.fixture
 def wctx(app_state: AppState, settings: Settings) -> WorkerContext:
-    return WorkerContext(settings, app_state.engine, app_state.sessionmaker, app_state.storage)
+    from app.workers.providers import load_providers
+
+    return WorkerContext(
+        settings,
+        app_state.engine,
+        app_state.sessionmaker,
+        app_state.storage,
+        load_providers(settings),
+    )
 
 
 async def make_clip(app_state: AppState, path: Path, ext: str = "mp4") -> tuple[uuid.UUID, str]:
@@ -56,7 +64,7 @@ async def test_pipeline_extracts_audio_and_is_idempotent(
         assert run.wav is not None and run.wav.exists()
         seen.append(ClipStage.transcribing)
 
-    stages = [*pipeline.STAGES, (ClipStage.transcribing, spy, 0.5)]
+    stages = [pipeline.STAGES[0], (ClipStage.transcribing, spy, 0.5)]
     assert (
         await pipeline.process_clip(wctx, clip_id, key, final_attempt=False, stages=stages)
         == "done"
@@ -126,3 +134,26 @@ async def test_pipeline_corrupt_media_is_permanent(
         clip = await s.get(Clip, clip_id)
     assert clip is not None and clip.error is not None
     assert clip.error.startswith("Audio extraction failed")
+
+
+async def test_full_pipeline_with_fake_providers(
+    wctx: WorkerContext, app_state: AppState, media_dir: Path
+) -> None:
+    from app.models import Segment
+
+    clip_id, key = await make_clip(app_state, media_dir / "clip.mp4")
+    assert await pipeline.process_clip(wctx, clip_id, key, final_attempt=False) == "done"
+    async with app_state.sessionmaker() as s:
+        segs = (
+            (
+                await s.execute(
+                    select(Segment).where(Segment.clip_id == clip_id).order_by(Segment.idx)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert len(segs) >= 1
+    assert segs[0].text
+    assert segs[0].asr_text == segs[0].text or segs[0].ocr_text
+    assert [s.idx for s in segs] == list(range(len(segs)))

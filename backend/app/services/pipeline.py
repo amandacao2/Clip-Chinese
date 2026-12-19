@@ -5,6 +5,7 @@ is a no-op, and every stage overwrites its own outputs, so a retry after a crash
 starts cleanly.
 """
 
+import asyncio
 import tempfile
 import time
 import uuid
@@ -17,8 +18,10 @@ from sqlalchemy import select
 
 from app.core.logging import get_logger
 from app.core.metrics import JOB_DURATION, JOB_FAILURES, JOBS_COMPLETED
-from app.models import Clip, ClipStage, ClipStatus, Job
+from app.models import Clip, ClipStage, ClipStatus, Job, SegmentSource
+from app.providers.asr import AsrProvider, AsrSegment
 from app.services.media import MediaError, extract_audio
+from app.services.transcript import SegmentDraft, replace_segments
 from app.workers.context import WorkerContext
 
 log = get_logger(__name__)
@@ -60,9 +63,36 @@ async def stage_extract_audio(ctx: WorkerContext, run: JobRun) -> None:
     run.wav = wav
 
 
-# (stage, progress at completion). Later stages are appended as they are implemented.
+async def stage_transcribe(ctx: WorkerContext, run: JobRun) -> None:
+    assert run.wav is not None, "extract_audio must run first"
+    asr: AsrProvider = ctx.providers["asr"]
+    # Model inference is blocking; keep the event loop (and heartbeats) responsive.
+    segments = await asyncio.to_thread(asr.transcribe, run.wav)
+    run.artifacts["asr"] = segments
+    log.info("asr_done", segments=len(segments), provider=asr.name)
+
+
+async def stage_merge(ctx: WorkerContext, run: JobRun) -> None:
+    asr: list[AsrSegment] = run.artifacts.get("asr", [])  # type: ignore[assignment]
+    drafts = [
+        SegmentDraft(
+            a.start_ms, a.end_ms, a.text, SegmentSource.asr, a.confidence, a.text, a.confidence
+        )
+        for a in asr
+    ]
+    if not drafts:
+        raise PermanentJobError("No Mandarin speech was detected in this clip")
+    async with ctx.sessionmaker() as s:
+        await replace_segments(s, run.clip_id, run.user_id, drafts)
+        await s.commit()
+    run.artifacts["segments"] = len(drafts)
+
+
+# (stage, function, progress at completion)
 STAGES: list[tuple[ClipStage, Stage, float]] = [
     (ClipStage.extracting_audio, stage_extract_audio, 0.15),
+    (ClipStage.transcribing, stage_transcribe, 0.5),
+    (ClipStage.merging, stage_merge, 0.7),
 ]
 
 
