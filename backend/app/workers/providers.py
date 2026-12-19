@@ -3,7 +3,19 @@
 from typing import Any
 
 from app.core.config import Settings
+from app.providers.asr import AsrProvider, FakeAsr, FasterWhisperAsr
+
+
+def build_asr(settings: Settings) -> AsrProvider:
+    if settings.asr_provider == "fake":
+        return FakeAsr()
+    return FasterWhisperAsr(
+        settings.whisper_model,
+        settings.device,
+        settings.whisper_compute_type,
+        settings.model_cache_dir,
+    )
 
 
 def load_providers(settings: Settings) -> dict[str, Any]:
-    return {}
+    return {"asr": build_asr(settings)}

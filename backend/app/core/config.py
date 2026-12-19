@@ -64,6 +64,7 @@ class Settings(BaseSettings):
     ocr_provider: Literal["paddle", "none", "fake"] = "paddle"
     ocr_fps: float = 2.5
     device: Literal["auto", "cpu", "cuda"] = "auto"
+    model_cache_dir: str | None = None
 
     llm_provider: Literal["openai", "ollama", "fake"] = "openai"
     llm_base_url: str = "https://api.openai.com/v1"

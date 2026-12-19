@@ -25,6 +25,17 @@ dependencies = [
     "uvicorn[standard]>=0.57.0",
 ]
 
+[project.optional-dependencies]
+# Heavy ML stack, installed in worker images only. Without it, select the "fake"
+# providers (tests/CI) or the hosted embedding provider.
+ml = [
+    "faster-whisper>=1.2,<2",
+    "paddleocr>=3.2,<4",
+    "paddlepaddle>=3.1,<4",
+    "sentence-transformers>=5",
+    "opencv-python-headless>=4.10",
+]
+
 [dependency-groups]
 dev = [
     "asgi-lifespan>=2.1.0",
@@ -59,7 +70,7 @@ warn_unused_ignores = true
 files = ["app"]
 
 [[tool.mypy.overrides]]
-module = ["filetype", "filetype.*", "arq.*", "jieba", "jieba.*", "pypinyin", "pypinyin.*", "opencc", "faster_whisper", "paddleocr", "genanki", "sentence_transformers", "testcontainers.*"]
+module = ["filetype", "filetype.*", "arq.*", "jieba", "jieba.*", "pypinyin", "pypinyin.*", "opencc", "faster_whisper", "paddleocr", "genanki", "sentence_transformers", "ctranslate2", "torch", "torch.*", "paddle", "cv2", "testcontainers.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
