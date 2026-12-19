@@ -86,8 +86,14 @@ async def reconcile(ctx: dict[str, Any]) -> None:
         log.info("clip_requeued", clip_id=str(clip_id))
 
 
+async def reanalyze_segment(ctx: dict[str, Any], segment_id: str) -> str:
+    structlog.contextvars.clear_contextvars()
+    structlog.contextvars.bind_contextvars(job_id=ctx.get("job_id"), segment_id=segment_id)
+    return await pipeline.reanalyze_segment(_wctx(ctx), uuid.UUID(segment_id))
+
+
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [process_clip]
+    functions: ClassVar[list[Any]] = [process_clip, reanalyze_segment]
     cron_jobs: ClassVar[list[Any]] = [cron(reconcile, second={0, 30})]
     on_startup = startup
     on_shutdown = shutdown

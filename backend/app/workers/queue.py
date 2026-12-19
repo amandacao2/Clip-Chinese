@@ -22,3 +22,9 @@ async def enqueue_clip(redis: ArqRedis, clip_id: uuid.UUID, attempt: int) -> str
 
 async def queue_depth(redis: ArqRedis) -> int:
     return int(await redis.zcard(QUEUE_NAME))
+
+
+async def enqueue_segment(redis: ArqRedis, segment_id: uuid.UUID, text_hash: str) -> str:
+    key = f"segment:{segment_id}:{text_hash[:12]}:{uuid.uuid4().hex[:8]}"
+    await redis.enqueue_job(REANALYZE_SEGMENT, str(segment_id), _job_id=key)
+    return key

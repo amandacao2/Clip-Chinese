@@ -13,12 +13,16 @@ dependencies = [
     "email-validator>=2.4.0",
     "fastapi>=0.115",
     "filetype>=1.2.0",
+    "httpx>=0.29.0",
+    "jieba>=0.42.1",
     "opencc>=1.4.2",
     "pgvector>=0.5.1",
     "prometheus-client>=0.26.0",
+    "pycccedict>=1.2.0",
     "pydantic>=2.9",
     "pydantic-settings>=2.16.4",
     "pyjwt>=2.15.1",
+    "pypinyin>=0.55.0",
     "python-multipart>=0.0.34",
     "redis>=5",
     "sqlalchemy[asyncio]>=2.0.36",
@@ -84,7 +88,7 @@ asyncio_default_fixture_loop_scope = "session"
 asyncio_default_test_loop_scope = "session"
 testpaths = ["tests"]
 markers = ["integration: needs Postgres/Redis/MinIO (testcontainers or compose)"]
-filterwarnings = ["ignore::DeprecationWarning:testcontainers.*"]
+filterwarnings = ["ignore::DeprecationWarning:testcontainers.*", "ignore::SyntaxWarning", "ignore:pkg_resources:UserWarning"]
 
 [tool.coverage.run]
 source = ["app"]

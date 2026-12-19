@@ -80,8 +80,11 @@ class Settings(BaseSettings):
     embedding_dim: int = 1024
     embedding_batch_size: int = 32
 
-    # Data
-    data_dir: str = "data"
+    # NLP / reference data
+    jieba_user_dict: str | None = None
+    cedict_path: str | None = None  # default: CC-CEDICT bundled with the pycccedict package
+    hsk_url: str = "https://raw.githubusercontent.com/drkameleon/complete-hsk-vocabulary/main/complete.min.json"
+    cache_dir: str = ".cache/clipzh"
 
     @field_validator("cors_origins", mode="before")
     @classmethod
