@@ -4,6 +4,7 @@ from typing import Any
 
 from app.core.config import Settings
 from app.providers.asr import AsrProvider, FakeAsr, FasterWhisperAsr
+from app.providers.ocr import FakeOcr, NoOcr, OcrProvider, PaddleOcr
 
 
 def build_asr(settings: Settings) -> AsrProvider:
@@ -17,5 +18,13 @@ def build_asr(settings: Settings) -> AsrProvider:
     )
 
 
+def build_ocr(settings: Settings) -> OcrProvider:
+    if settings.ocr_provider == "fake":
+        return FakeOcr()
+    if settings.ocr_provider == "none":
+        return NoOcr()
+    return PaddleOcr(settings.device)
+
+
 def load_providers(settings: Settings) -> dict[str, Any]:
-    return {"asr": build_asr(settings)}
+    return {"asr": build_asr(settings), "ocr": build_ocr(settings)}

@@ -13,6 +13,7 @@ dependencies = [
     "email-validator>=2.4.0",
     "fastapi>=0.115",
     "filetype>=1.2.0",
+    "opencc>=1.4.2",
     "pgvector>=0.5.1",
     "prometheus-client>=0.26.0",
     "pydantic>=2.9",

@@ -18,9 +18,12 @@ from sqlalchemy import select
 
 from app.core.logging import get_logger
 from app.core.metrics import JOB_DURATION, JOB_FAILURES, JOBS_COMPLETED
-from app.models import Clip, ClipStage, ClipStatus, Job, SegmentSource
+from app.models import Clip, ClipStage, ClipStatus, Job
 from app.providers.asr import AsrProvider, AsrSegment
-from app.services.media import MediaError, extract_audio
+from app.providers.ocr import OcrProvider
+from app.services.media import MediaError, extract_audio, extract_frames
+from app.services.merge import merge
+from app.services.ocr_track import OcrSegment, track
 from app.services.transcript import SegmentDraft, replace_segments
 from app.workers.context import WorkerContext
 
@@ -72,14 +75,30 @@ async def stage_transcribe(ctx: WorkerContext, run: JobRun) -> None:
     log.info("asr_done", segments=len(segments), provider=asr.name)
 
 
+async def stage_ocr(ctx: WorkerContext, run: JobRun) -> None:
+    ocr: OcrProvider = ctx.providers["ocr"]
+    if not run.has_video or ocr.name == "none":
+        run.artifacts["ocr"] = []
+        return
+    fps = ctx.settings.ocr_fps
+    try:
+        frames = await extract_frames(
+            run.source, run.workdir / "frames", fps, ctx.settings.ocr_band
+        )
+    except MediaError as exc:
+        log.warning("frame_extraction_failed", error=str(exc))
+        run.artifacts["ocr"] = []
+        return
+    lines = await asyncio.to_thread(ocr.read, frames)
+    segments = track(lines, fps, run.duration_ms)
+    run.artifacts["ocr"] = segments
+    log.info("ocr_done", frames=len(frames), segments=len(segments), provider=ocr.name)
+
+
 async def stage_merge(ctx: WorkerContext, run: JobRun) -> None:
     asr: list[AsrSegment] = run.artifacts.get("asr", [])  # type: ignore[assignment]
-    drafts = [
-        SegmentDraft(
-            a.start_ms, a.end_ms, a.text, SegmentSource.asr, a.confidence, a.text, a.confidence
-        )
-        for a in asr
-    ]
+    ocr: list[OcrSegment] = run.artifacts.get("ocr", [])  # type: ignore[assignment]
+    drafts: list[SegmentDraft] = merge(asr, ocr)
     if not drafts:
         raise PermanentJobError("No Mandarin speech was detected in this clip")
     async with ctx.sessionmaker() as s:
@@ -91,7 +110,8 @@ async def stage_merge(ctx: WorkerContext, run: JobRun) -> None:
 # (stage, function, progress at completion)
 STAGES: list[tuple[ClipStage, Stage, float]] = [
     (ClipStage.extracting_audio, stage_extract_audio, 0.15),
-    (ClipStage.transcribing, stage_transcribe, 0.5),
+    (ClipStage.transcribing, stage_transcribe, 0.45),
+    (ClipStage.ocr, stage_ocr, 0.6),
     (ClipStage.merging, stage_merge, 0.7),
 ]
 
