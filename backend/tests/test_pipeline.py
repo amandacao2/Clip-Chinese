@@ -157,3 +157,32 @@ async def test_full_pipeline_with_fake_providers(
     assert segs[0].text
     assert segs[0].asr_text == segs[0].text or segs[0].ocr_text
     assert [s.idx for s in segs] == list(range(len(segs)))
+
+
+async def test_pipeline_merges_ocr_captions(
+    wctx: WorkerContext, app_state: AppState, media_dir: Path
+) -> None:
+    from app.models import Segment, SegmentSource
+    from app.providers.asr import FakeAsr
+    from app.providers.ocr import FakeOcr, OcrLine
+
+    box = (0.3, 0.6, 0.7, 0.75)
+    # 3 s clip at 2.5 fps -> ~8 frames; the caption is visible for the whole first second.
+    wctx.providers["asr"] = FakeAsr(["今天天汽很好", "我们出去玩吧"])
+    wctx.providers["ocr"] = FakeOcr([[OcrLine("今天天气很好", 0.97, box)] for _ in range(3)])
+    clip_id, key = await make_clip(app_state, media_dir / "clip.mp4")
+    assert await pipeline.process_clip(wctx, clip_id, key, final_attempt=False) == "done"
+    async with app_state.sessionmaker() as s:
+        segs = (
+            (
+                await s.execute(
+                    select(Segment).where(Segment.clip_id == clip_id).order_by(Segment.idx)
+                )
+            )
+            .scalars()
+            .all()
+        )
+    assert segs[0].text == "今天天气很好"
+    assert segs[0].source == SegmentSource.merged
+    assert segs[0].asr_text == "今天天汽很好"
+    assert segs[1].source == SegmentSource.asr

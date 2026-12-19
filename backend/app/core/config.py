@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     whisper_compute_type: str = "auto"
     ocr_provider: Literal["paddle", "none", "fake"] = "paddle"
     ocr_fps: float = 2.5
+    ocr_band: float = 0.4  # bottom fraction of the frame searched for subtitles
     device: Literal["auto", "cpu", "cuda"] = "auto"
     model_cache_dir: str | None = None
 
