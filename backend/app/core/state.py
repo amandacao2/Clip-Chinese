@@ -6,6 +6,7 @@ from arq.connections import ArqRedis
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
+from app.core.providers import ApiProviders, build_api_providers
 from app.db.session import make_engine, make_sessionmaker
 from app.providers.storage import ObjectStorage
 
@@ -17,6 +18,7 @@ class AppState:
     sessionmaker: async_sessionmaker[AsyncSession]
     redis: ArqRedis
     storage: ObjectStorage
+    providers: ApiProviders
 
     @classmethod
     async def create(cls, settings: Settings) -> "AppState":
@@ -29,6 +31,7 @@ class AppState:
             sessionmaker=make_sessionmaker(engine),
             redis=redis,
             storage=ObjectStorage(settings),
+            providers=build_api_providers(settings),
         )
 
     async def close(self) -> None:
