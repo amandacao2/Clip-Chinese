@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     # Rate limits (requests per window)
     rate_limit_auth: str = "10/60"
     rate_limit_upload: str = "20/3600"
+    rate_limit_explain: str = "30/60"
 
     # Uploads
     max_upload_bytes: int = 200 * 1024 * 1024
@@ -79,6 +80,7 @@ class Settings(BaseSettings):
     embedding_model: str = "BAAI/bge-m3"
     embedding_dim: int = 1024  # must match the vector(1024) columns
     embedding_base_url: str | None = None
+    api_local_embedder: bool = False
     embedding_api_key: SecretStr | None = None
     embedding_batch_size: int = 32
     # Retrieval thresholds: a grammar hit needs a matching pattern marker and a fused score

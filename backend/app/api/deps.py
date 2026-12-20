@@ -62,13 +62,19 @@ async def get_current_user(request: Request, state: StateDep, session: SessionDe
 CurrentUser = Annotated[User, Depends(get_current_user)]
 
 
-def rate_limited(bucket: Literal["auth", "upload"]) -> Callable[..., Awaitable[None]]:
+RateBucket = Literal["auth", "upload", "explain"]
+
+
+def rate_limited(bucket: RateBucket) -> Callable[..., Awaitable[None]]:
     """Dependency factory: limit per client IP (auth) or per user/IP (upload)."""
 
     async def _dep(request: Request, state: StateDep) -> None:
-        spec = (
-            state.settings.rate_limit_auth if bucket == "auth" else state.settings.rate_limit_upload
-        )
+        st = state.settings
+        spec = {
+            "auth": st.rate_limit_auth,
+            "upload": st.rate_limit_upload,
+            "explain": st.rate_limit_explain,
+        }[bucket]
         who = _bearer(request) or (request.client.host if request.client else "unknown")
         key = f"{bucket}:{hash_token(who)[:32]}"
         await hit(state.redis, key, Limit.parse(spec))
