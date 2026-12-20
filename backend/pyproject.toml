@@ -13,6 +13,8 @@ dependencies = [
     "email-validator>=2.4.0",
     "fastapi>=0.115",
     "filetype>=1.2.0",
+    "fsrs>=6.3.4",
+    "genanki>=0.13.1",
     "httpx>=0.29.0",
     "jieba>=0.42.1",
     "opencc>=1.4.2",
@@ -91,6 +93,7 @@ markers = ["integration: needs Postgres/Redis/MinIO (testcontainers or compose)"
 filterwarnings = ["ignore::DeprecationWarning:testcontainers.*", "ignore::SyntaxWarning", "ignore:pkg_resources:UserWarning"]
 
 [tool.coverage.run]
+concurrency = ["greenlet", "thread"]
 source = ["app"]
 branch = true
 

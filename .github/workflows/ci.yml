@@ -29,8 +29,12 @@ jobs:
         run: uv run ruff check . && uv run ruff format --check .
       - name: Type-check
         run: uv run mypy
-      - name: Tests
-        run: uv run pytest -q
+      - name: Tests (real Postgres/Redis/MinIO via testcontainers)
+        run: >-
+          uv run pytest -q
+          --cov=app --cov-report=xml --cov-report=term
+      - name: Service-layer coverage gate (>= 80%)
+        run: uv run coverage report --include='app/services/*' --fail-under=80
 
   frontend:
     runs-on: ubuntu-24.04
