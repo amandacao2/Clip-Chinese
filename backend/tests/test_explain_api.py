@@ -154,3 +154,15 @@ async def test_segment_embeddings_are_stored(
     assert seg is not None
     assert seg.embedding is not None
     assert len(seg.embedding) == 1024
+
+
+async def test_search_falls_back_to_full_text_without_embedder(
+    client: AsyncClient, wctx: WorkerContext, media_dir: Path
+) -> None:
+    h = await register(client)
+    await clip_with_lines(client, wctx, media_dir, h, ["今天天气很好。", "我们去吃火锅吧。"])
+    app = client._transport.app  # type: ignore[attr-defined]
+    app.state.resources.providers.embedder = None
+    q = (await client.get("/api/v1/search?q=火锅", headers=h)).json()
+    assert [x["text"] for x in q["items"]] == ["我们去吃火锅吧。"]
+    assert (await client.get("/api/v1/search?q=，", headers=h)).json()["items"] == []
