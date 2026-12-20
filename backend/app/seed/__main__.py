@@ -1,4 +1,8 @@
-"""Seed reference data: `python -m app.seed [reference|all] [--force]`."""
+"""Seed data: `python -m app.seed [reference|grammar|all] [--force]`.
+
+reference: CC-CEDICT + HSK 3.0 word list. grammar: the grammar knowledge base, chunked
+and embedded with the configured embedding provider (re-embedded when it changes).
+"""
 
 import argparse
 import asyncio
@@ -28,14 +32,37 @@ async def seed_reference(force: bool) -> None:
         await engine.dispose()
 
 
+async def seed_grammar_kb(force: bool) -> None:
+    from app.services.grammar_kb import seed_grammar
+    from app.services.nlp import get_segmenter
+    from app.workers.providers import build_embedder
+
+    settings = get_settings()
+    engine = make_engine(settings)
+    sm = make_sessionmaker(engine)
+    try:
+        async with sm() as s:
+            segmenter = await get_segmenter(s, settings.jieba_user_dict)
+            await seed_grammar(s, build_embedder(settings), segmenter, force=force)
+    finally:
+        await engine.dispose()
+
+
+async def run(what: str, force: bool) -> None:
+    if what in {"reference", "all"}:
+        await seed_reference(force)
+    if what in {"grammar", "all"}:
+        await seed_grammar_kb(force)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.seed")
-    parser.add_argument("what", choices=["reference", "all"], nargs="?", default="all")
+    parser.add_argument("what", choices=["reference", "grammar", "all"], nargs="?", default="all")
     parser.add_argument("--force", action="store_true", help="reload even if already present")
     args = parser.parse_args()
     settings = get_settings()
     configure_logging(settings.log_level, settings.log_json)
-    asyncio.run(seed_reference(args.force))
+    asyncio.run(run(args.what, args.force))
     log.info("seed_done", what=args.what)
 
 

@@ -42,7 +42,9 @@ class GrammarPoint(UUIDPk, Timestamps, Base):
     pattern: Mapped[str] = mapped_column(Text)
     tags: Mapped[list[str]] = mapped_column(ARRAY(String(64)), default=list)
     body: Mapped[str] = mapped_column(Text)
+    markers: Mapped[list[str]] = mapped_column(ARRAY(String(64)), default=list)
     content_hash: Mapped[str] = mapped_column(String(64))
+    embedding_model: Mapped[str] = mapped_column(String(128), default="")
 
 
 class GrammarChunk(UUIDPk, Base):

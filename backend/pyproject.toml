@@ -62,7 +62,7 @@ src = ["app", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP", "N", "S", "ASYNC", "C4", "SIM", "RUF", "PT", "RET", "TID"]
-ignore = ["S101", "B008", "SIM117", "ASYNC240", "RUF001", "RUF002", "RUF003"]
+ignore = ["S101", "B008", "SIM117", "SIM108", "ASYNC240", "RUF001", "RUF002", "RUF003"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S105", "S106", "S108", "S311", "E501", "PT018"]

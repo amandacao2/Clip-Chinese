@@ -118,7 +118,9 @@ async def stage_analyze(ctx: WorkerContext, run: JobRun) -> None:
             ).scalars()
         )
         segmenter = await get_segmenter(s, ctx.settings.jieba_user_dict)
-        await analyze_segments(s, segments, segmenter, ctx.providers.get("llm"))
+        await analyze_segments(
+            s, segments, segmenter, ctx.providers.get("llm"), ctx.providers.get("embedder")
+        )
         await s.commit()
 
 
@@ -129,7 +131,9 @@ async def reanalyze_segment(ctx: WorkerContext, segment_id: uuid.UUID) -> str:
         if seg is None:
             return "missing"
         segmenter = await get_segmenter(s, ctx.settings.jieba_user_dict)
-        await analyze_segments(s, [seg], segmenter, ctx.providers.get("llm"))
+        await analyze_segments(
+            s, [seg], segmenter, ctx.providers.get("llm"), ctx.providers.get("embedder")
+        )
         await s.commit()
     return "done"
 
