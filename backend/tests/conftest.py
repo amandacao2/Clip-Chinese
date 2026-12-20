@@ -117,6 +117,12 @@ async def reference_data(settings: Settings) -> None:
     async with sm() as s:
         data = json.loads((Path(__file__).parent / "data" / "hsk_sample.json").read_text())
         await load_hsk(s, parse_hsk(data))
+    from app.providers.embeddings import HashingEmbedder
+    from app.services.grammar_kb import seed_grammar
+    from app.services.nlp import get_segmenter
+
+    async with sm() as s:
+        await seed_grammar(s, HashingEmbedder(settings.embedding_dim), await get_segmenter(s))
     await engine.dispose()
 
 

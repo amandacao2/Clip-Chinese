@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
 from app.models import DictionaryEntry, HskWord, Segment, Token
+from app.providers.embeddings import EmbeddingProvider
 from app.providers.llm import LlmProvider
 from app.services.pinyin_util import sentence_pinyin
 from app.services.textnorm import CJK_RE
@@ -129,8 +130,10 @@ async def analyze_segments(
     segments: list[Segment],
     segmenter: Segmenter,
     llm: LlmProvider | None,
+    embedder: EmbeddingProvider | None = None,
 ) -> None:
-    """Tokenise, add pinyin + HSK levels, translate. Replaces existing tokens."""
+    """Tokenise, add pinyin + HSK levels, translate and embed (batched).
+    Replaces existing tokens."""
     if not segments:
         return
     ids = [s.id for s in segments]
@@ -141,8 +144,11 @@ async def analyze_segments(
     translations: list[str | None] = [None] * len(segments)
     if llm is not None:
         translations = await translate_lines(llm, [s.text for s in segments])
+    vectors: list[list[float] | None] = [None] * len(segments)
+    if embedder is not None:
+        vectors = list(await embedder.embed([s.text for s in segments]))
     now = datetime.now(UTC)
-    for seg, translation in zip(segments, translations, strict=True):
+    for seg, translation, vec in zip(segments, translations, vectors, strict=True):
         toks = tokenized[seg.id]
         pins = sentence_pinyin([t.word for t in toks])
         session.add_all(
@@ -161,5 +167,7 @@ async def analyze_segments(
         seg.tokens_text = " ".join(t.word for t in toks if t.is_word)
         if translation is not None:
             seg.translation = translation
+        if vec is not None:
+            seg.embedding = vec
         seg.analyzed_at = now
     await session.flush()

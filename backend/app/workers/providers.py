@@ -4,6 +4,13 @@ from typing import Any
 
 from app.core.config import Settings
 from app.providers.asr import AsrProvider, FakeAsr, FasterWhisperAsr
+from app.providers.embeddings import (
+    EmbeddingProvider,
+    HashingEmbedder,
+    OllamaEmbedder,
+    OpenAICompatibleEmbedder,
+    SentenceTransformersEmbedder,
+)
 from app.providers.llm import FakeLlm, LlmProvider, OllamaLlm, OpenAICompatibleLlm
 from app.providers.ocr import FakeOcr, NoOcr, OcrProvider, PaddleOcr
 
@@ -40,9 +47,34 @@ def build_llm(settings: Settings) -> LlmProvider:
     )
 
 
+def build_embedder(settings: Settings) -> EmbeddingProvider:
+    dim = settings.embedding_dim
+    if settings.embedding_provider == "fake":
+        return HashingEmbedder(dim)
+    if settings.embedding_provider == "openai":
+        return OpenAICompatibleEmbedder(
+            settings.embedding_base_url or settings.llm_base_url,
+            (settings.embedding_api_key or settings.llm_api_key).get_secret_value(),
+            settings.embedding_model,
+            dim,
+            settings.embedding_batch_size,
+        )
+    if settings.embedding_provider == "ollama":
+        return OllamaEmbedder(
+            settings.embedding_base_url or settings.llm_base_url,
+            settings.embedding_model,
+            dim,
+            settings.embedding_batch_size,
+        )
+    return SentenceTransformersEmbedder(
+        settings.embedding_model, dim, settings.embedding_batch_size, settings.device
+    )
+
+
 def load_providers(settings: Settings) -> dict[str, Any]:
     return {
         "asr": build_asr(settings),
         "ocr": build_ocr(settings),
         "llm": build_llm(settings),
+        "embedder": build_embedder(settings),
     }

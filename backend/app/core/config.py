@@ -77,8 +77,14 @@ class Settings(BaseSettings):
         "sentence_transformers"
     )
     embedding_model: str = "BAAI/bge-m3"
-    embedding_dim: int = 1024
+    embedding_dim: int = 1024  # must match the vector(1024) columns
+    embedding_base_url: str | None = None
+    embedding_api_key: SecretStr | None = None
     embedding_batch_size: int = 32
+    # Retrieval thresholds: a grammar hit needs a matching pattern marker and a fused score
+    # above retrieval_min_score, or a dense similarity above retrieval_min_dense.
+    retrieval_min_score: float = 0.3
+    retrieval_min_dense: float = 0.6
 
     # NLP / reference data
     jieba_user_dict: str | None = None
