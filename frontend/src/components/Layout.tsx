@@ -1,6 +1,6 @@
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "@/auth/useAuth";
-import { useMe } from "@/api/hooks";
+import { useDue, useMe } from "@/api/hooks";
 
 const link = ({ isActive }: { isActive: boolean }) =>
   `rounded-md px-3 py-1.5 text-sm font-medium ${
@@ -10,6 +10,7 @@ const link = ({ isActive }: { isActive: boolean }) =>
 export function Layout() {
   const { logout } = useAuth();
   const me = useMe();
+  const due = useDue();
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white/90 backdrop-blur">
@@ -20,6 +21,15 @@ export function Layout() {
           <nav className="flex gap-1">
             <NavLink to="/" end className={link}>
               Library
+            </NavLink>
+            <NavLink to="/review" className={link}>
+              Review{due.data?.due_count ? ` (${due.data.due_count})` : ""}
+            </NavLink>
+            <NavLink to="/vocab" className={link}>
+              Vocabulary
+            </NavLink>
+            <NavLink to="/search" className={link}>
+              Search
             </NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm text-slate-500">
