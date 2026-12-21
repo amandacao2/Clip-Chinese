@@ -1,8 +1,48 @@
-export function App() {
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import type { ReactNode } from "react";
+import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { makeQueryClient } from "@/lib/queryClient";
+import { AuthProvider } from "@/auth/AuthContext";
+import { useAuth } from "@/auth/useAuth";
+import { Layout } from "@/components/Layout";
+import { AuthPage } from "@/pages/AuthPage";
+import { ClipPage } from "@/pages/ClipPage";
+import { LibraryPage } from "@/pages/LibraryPage";
+
+function RequireAuth({ children }: { children: ReactNode }) {
+  const { ready, authenticated } = useAuth();
+  if (!ready) return <div className="p-8 text-slate-500">Loading…</div>;
+  return authenticated ? children : <Navigate to="/login" replace />;
+}
+
+export function AppRoutes() {
   return (
-    <main className="mx-auto max-w-3xl p-8">
-      <h1 className="text-3xl font-semibold">Clip → Chinese</h1>
-      <p className="mt-2 text-slate-600">Turn a Mandarin clip into a study pack.</p>
-    </main>
+    <Routes>
+      <Route path="/login" element={<AuthPage mode="login" />} />
+      <Route path="/register" element={<AuthPage mode="register" />} />
+      <Route
+        element={
+          <RequireAuth>
+            <Layout />
+          </RequireAuth>
+        }
+      >
+        <Route index element={<LibraryPage />} />
+        <Route path="clips/:id" element={<ClipPage />} />
+      </Route>
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+export function App({ client = makeQueryClient() }: { client?: QueryClient }) {
+  return (
+    <QueryClientProvider client={client}>
+      <BrowserRouter>
+        <AuthProvider>
+          <AppRoutes />
+        </AuthProvider>
+      </BrowserRouter>
+    </QueryClientProvider>
   );
 }
