@@ -1,7 +1,9 @@
-"""Seed data: `python -m app.seed [reference|grammar|all] [--force]`.
+"""Seed data: `python -m app.seed [reference|grammar|demo|all] [--force]`.
 
 reference: CC-CEDICT + HSK 3.0 word list. grammar: the grammar knowledge base, chunked
 and embedded with the configured embedding provider (re-embedded when it changes).
+demo: a demo account (CLIPZH_DEMO_EMAIL / CLIPZH_DEMO_PASSWORD) with one queued clip.
+`all` seeds reference and grammar data, plus the demo account when a password is set.
 """
 
 import argparse
@@ -53,11 +55,17 @@ async def run(what: str, force: bool) -> None:
         await seed_reference(force)
     if what in {"grammar", "all"}:
         await seed_grammar_kb(force)
+    if what in {"demo", "all"}:
+        from app.seed.demo import seed_demo
+
+        await seed_demo(get_settings())
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="python -m app.seed")
-    parser.add_argument("what", choices=["reference", "grammar", "all"], nargs="?", default="all")
+    parser.add_argument(
+        "what", choices=["reference", "grammar", "demo", "all"], nargs="?", default="all"
+    )
     parser.add_argument("--force", action="store_true", help="reload even if already present")
     args = parser.parse_args()
     settings = get_settings()

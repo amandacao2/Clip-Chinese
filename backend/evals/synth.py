@@ -119,6 +119,7 @@ def render_clip(
     subtitles: bool = True,
     voice: str = "cmn",
     speed: int = 140,
+    background: str = "mandelbrot=s=540x960:r=10",
 ) -> Clip:
     work = out_dir / clip_id
     work.mkdir(parents=True, exist_ok=True)
@@ -147,7 +148,8 @@ def render_clip(
             txt = work / f"sub{i}.txt"
             txt.write_text(cue.text, encoding="utf-8")
             filters.append(
-                f"drawtext=fontfile='{font}':textfile='{_escape(txt)}':fontsize=46:"
+                f"drawtext=fontfile='{font}':textfile='{_escape(txt)}':"
+                f"fontsize={min(46, 500 // max(1, len(cue.text)))}:"
                 "fontcolor=white:borderw=3:bordercolor=black:x=(w-tw)/2:y=h*0.80:"
                 f"enable='between(t,{cue.start_ms / 1000:.3f},{cue.end_ms / 1000:.3f})'"
             )
@@ -160,7 +162,7 @@ def render_clip(
             "-f",
             "lavfi",
             "-i",
-            f"mandelbrot=s=540x960:r=10,trim=duration={total_s:.3f}",
+            f"{background},trim=duration={total_s:.3f}",
             "-i",
             str(audio),
             "-vf",

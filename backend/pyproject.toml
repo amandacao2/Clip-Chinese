@@ -33,17 +33,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Heavy ML stack, installed in worker images only. Without it, select the "fake"
-# providers (tests/CI) or the hosted embedding provider.
-# Speech recognition only (no torch/paddle): enough for the evaluation job.
+# Model runtimes, installed in worker images only. Without them, select the "tesseract"
+# OCR provider, a hosted/Ollama embedding provider, or the "fake" providers (tests).
 asr = ["faster-whisper>=1.2,<2"]
-ml = [
-    "faster-whisper>=1.2,<2",
-    "paddleocr>=3.2,<4",
-    "paddlepaddle>=3.1,<4",
-    "sentence-transformers>=5",
-    "opencv-python-headless>=4.10",
-]
+ocr = ["paddleocr>=3.2,<4", "paddlepaddle>=3.1,<4", "opencv-python-headless>=4.10"]
+embeddings = ["sentence-transformers>=5"]
+ml = ["clipzh[asr,ocr,embeddings]"]
 
 [dependency-groups]
 dev = [
