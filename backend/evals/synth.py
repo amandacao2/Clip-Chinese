@@ -117,7 +117,7 @@ def render_clip(
     out_dir: Path,
     *,
     subtitles: bool = True,
-    voice: str = "cmn",
+    voice: str = "cmn-latn-pinyin",
     speed: int = 140,
     background: str = "mandelbrot=s=540x960:r=10",
 ) -> Clip:

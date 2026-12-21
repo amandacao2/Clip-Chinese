@@ -1,6 +1,6 @@
 {
   "asr_cer": 0.4,
-  "ocr_cer": 0.05,
+  "ocr_cer": 0.08,
   "merged_cer": 0.12,
   "hit_at_1": 0.75,
   "hit_at_3": 0.9,

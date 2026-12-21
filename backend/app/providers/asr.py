@@ -52,6 +52,9 @@ HALLUCINATION_MARKERS = (
     "amara.org",
     "优优独播剧场",
     "yoyotelevision",
+    # Our own initial prompt, echoed back when the audio gives Whisper nothing.
+    "使用简体中文",
+    "以下是普通话",
 )
 
 
