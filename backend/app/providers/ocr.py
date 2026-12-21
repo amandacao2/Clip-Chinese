@@ -1,5 +1,9 @@
 """Burned-in subtitle OCR providers."""
 
+import csv
+import io
+import shutil
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -72,6 +76,105 @@ def _shape(data: dict[str, Any], frame: Path) -> tuple[float, float]:
             max((float(b[3]) for b in boxes), default=1.0),
             max((float(b[2]) for b in boxes), default=1.0),
         )
+
+
+class TesseractOcr:
+    """Tesseract 5 LSTM (`chi_sim`) through its CLI: a light CPU-only alternative to
+    PaddleOCR for small deployments and CI. Needs `tesseract` with language data and ffmpeg.
+
+    Burned-in subtitles are light text with a dark outline, which Tesseract reads badly over
+    busy video. Each frame is upscaled, binarised (pixels brighter than `white_threshold`
+    become black ink on a white page, everything else is dropped) and median-filtered to
+    remove the speckle that bright background detail leaves behind.
+    """
+
+    def __init__(
+        self, lang: str = "chi_sim", white_threshold: int = 200, timeout_s: float = 30
+    ) -> None:
+        binary, ffmpeg = shutil.which("tesseract"), shutil.which("ffmpeg")
+        if binary is None or ffmpeg is None:
+            raise RuntimeError("tesseract and ffmpeg must be installed")
+        self.binary, self.ffmpeg = binary, ffmpeg
+        self.lang = lang
+        self.white_threshold = white_threshold
+        self.timeout_s = timeout_s
+        self.name = f"tesseract-{lang}"
+
+    def read(self, frames: list[Path]) -> list[list[OcrLine]]:
+        return [self._read_one(f) for f in frames]
+
+    def _binarise(self, frame: Path) -> Path:
+        out = frame.with_name(f"{frame.stem}.bin.png")
+        th = self.white_threshold
+        subprocess.run(  # noqa: S603 - fixed binary, no shell
+            [
+                self.ffmpeg,
+                "-v",
+                "error",
+                "-y",
+                "-i",
+                str(frame),
+                "-vf",
+                f"scale=iw*2:-1,format=gray,lutyuv=y='if(gt(val\\,{th})\\,0\\,255)',median=radius=2",
+                str(out),
+            ],
+            capture_output=True,
+            timeout=self.timeout_s,
+            check=True,
+        )
+        return out
+
+    def _read_one(self, frame: Path) -> list[OcrLine]:
+        try:
+            image = self._binarise(frame)
+        except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
+            log.warning("ocr_preprocess_failed", frame=frame.name, error=str(exc))
+            return []
+        proc = subprocess.run(  # noqa: S603 - fixed binary, no shell
+            [self.binary, str(image), "stdout", "-l", self.lang, "--psm", "6", "tsv"],
+            capture_output=True,
+            text=True,
+            timeout=self.timeout_s,
+            check=False,
+        )
+        if proc.returncode != 0:
+            log.warning("tesseract_failed", frame=frame.name, error=proc.stderr[-300:])
+            return []
+        return parse_tesseract_tsv(proc.stdout)
+
+
+def parse_tesseract_tsv(tsv: str) -> list[OcrLine]:
+    """Group word rows (level 5) into lines; Chinese words are joined without spaces."""
+    rows = list(csv.DictReader(io.StringIO(tsv), delimiter="\t", quoting=csv.QUOTE_NONE))
+    page_w = page_h = 1.0
+    lines: dict[tuple[str, str, str], list[dict[str, str]]] = {}
+    for r in rows:
+        if r.get("level") == "1":
+            page_w, page_h = float(r["width"]) or 1.0, float(r["height"]) or 1.0
+        elif r.get("level") == "5" and (r.get("text") or "").strip() and float(r["conf"]) >= 0:
+            lines.setdefault((r["block_num"], r["par_num"], r["line_num"]), []).append(r)
+    out: list[OcrLine] = []
+    for words in lines.values():
+        text = _join_words([w["text"].strip() for w in words])
+        conf = sum(float(w["conf"]) for w in words) / len(words) / 100
+        x0 = min(float(w["left"]) for w in words)
+        y0 = min(float(w["top"]) for w in words)
+        x1 = max(float(w["left"]) + float(w["width"]) for w in words)
+        y1 = max(float(w["top"]) + float(w["height"]) for w in words)
+        out.append(
+            OcrLine(text, round(conf, 4), (x0 / page_w, y0 / page_h, x1 / page_w, y1 / page_h))
+        )
+    return out
+
+
+def _join_words(words: list[str]) -> str:
+    """Keep a space only between two Latin/digit words (e.g. "AA 制" stays "AA制")."""
+    out = ""
+    for w in words:
+        if out and out[-1].isascii() and out[-1].isalnum() and w[:1].isascii() and w[:1].isalnum():
+            out += " "
+        out += w
+    return out
 
 
 class NoOcr:

@@ -24,6 +24,11 @@ jobs:
         with:
           python-version: "3.12"
           enable-cache: true
+      - name: System packages (ffmpeg, OCR, TTS for the synthetic-clip test)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            ffmpeg espeak-ng tesseract-ocr tesseract-ocr-chi-sim fonts-noto-cjk
       - run: uv sync --frozen
       - name: Lint
         run: uv run ruff check . && uv run ruff format --check .
@@ -35,6 +40,57 @@ jobs:
           --cov=app --cov-report=xml --cov-report=term
       - name: Service-layer coverage gate (>= 80%)
         run: uv run coverage report --include='app/services/*' --fail-under=80
+
+  evals:
+    needs: backend
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: backend
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: clipzh
+          POSTGRES_PASSWORD: clipzh
+          POSTGRES_DB: clipzh
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U clipzh" --health-interval 5s --health-retries 20
+    env:
+      CLIPZH_DATABASE_URL: postgresql+asyncpg://clipzh:clipzh@localhost:5432/clipzh
+      CLIPZH_EMBEDDING_PROVIDER: fake
+      CLIPZH_WHISPER_MODEL: small
+      CLIPZH_DEVICE: cpu
+      CLIPZH_MODEL_CACHE_DIR: ${{ github.workspace }}/.models
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - name: System packages
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            ffmpeg espeak-ng tesseract-ocr tesseract-ocr-chi-sim fonts-noto-cjk
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.models
+          key: whisper-small-v1
+      - run: uv sync --frozen --extra asr
+      - name: Migrate and seed reference data
+        run: uv run alembic upgrade head && uv run python -m app.seed reference
+      - name: Run evaluations (CER for ASR/OCR/merged, grammar retrieval hit@k)
+        run: uv run python -m evals.run --check
+      - name: Publish results
+        if: always()
+        run: cat evals/results/latest.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eval-results
+          path: backend/evals/results/
 
   frontend:
     runs-on: ubuntu-24.04

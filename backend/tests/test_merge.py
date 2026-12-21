@@ -116,3 +116,15 @@ def test_merge_without_ocr_normalizes_asr() -> None:
     [d] = merge([AsrSegment(0, 1000, "這是繁體字", 0.7)], [])
     assert d.text == "这是繁体字"
     assert d.source == SegmentSource.asr
+
+
+def test_track_rejoins_caption_split_by_a_misread_frame() -> None:
+    good = [line("老师讲得非常清楚", 0.9)]
+    bad = [line("老师进得非浊请区", 0.61)]
+    nxt = [line("只要你努力就一定能成功", 0.95)]
+    frames = [good, good, bad, good, good, good, [], nxt, nxt]
+    segs = track(frames, fps=2.5, duration_ms=10_000, watermark_fraction=1.1)
+    assert [s.text for s in segs] == ["老师讲得非常清楚", "只要你努力就一定能成功"]
+    assert segs[0].frames == 5
+    assert segs[0].start_ms == 0
+    assert segs[0].end_ms == 2400

@@ -1,0 +1,9 @@
+{
+  "asr_cer": 0.4,
+  "ocr_cer": 0.05,
+  "merged_cer": 0.12,
+  "hit_at_1": 0.75,
+  "hit_at_3": 0.9,
+  "mrr": 0.8,
+  "abstain_accuracy": 0.5
+}

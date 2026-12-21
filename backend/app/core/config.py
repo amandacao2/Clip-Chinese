@@ -62,7 +62,8 @@ class Settings(BaseSettings):
     asr_provider: Literal["faster_whisper", "fake"] = "faster_whisper"
     whisper_model: str = "small"
     whisper_compute_type: str = "auto"
-    ocr_provider: Literal["paddle", "none", "fake"] = "paddle"
+    ocr_provider: Literal["paddle", "tesseract", "none", "fake"] = "paddle"
+    tesseract_lang: str = "chi_sim"
     ocr_fps: float = 2.5
     ocr_band: float = 0.4  # bottom fraction of the frame searched for subtitles
     device: Literal["auto", "cpu", "cuda"] = "auto"

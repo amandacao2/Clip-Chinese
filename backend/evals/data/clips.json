@@ -1,0 +1,14 @@
+{
+  "description": "Synthetic clips: espeak-ng Mandarin speech with matching burned-in subtitles. Lines are spoken and shown in order; `subtitles: false` makes an audio-only clip.",
+  "clips": [
+    {"id": "hotpot", "lines": ["今天我们去吃火锅吧", "我已经饿死了", "这家店的味道真的绝了"]},
+    {"id": "weather", "lines": ["明天会下雨吗", "天气越来越冷了", "出门记得带伞"]},
+    {"id": "work", "lines": ["我正在开会", "等一下给你打电话", "老板让我加班到十点"]},
+    {"id": "travel", "lines": ["你去过上海吗", "我们先坐地铁然后打车", "飞机晚点了两个小时"]},
+    {"id": "shopping", "lines": ["这件衣服太贵了", "可以便宜一点吗", "我在网上买了一双鞋"]},
+    {"id": "friends", "lines": ["下次我请客", "别跟我抢", "我们周末一起去爬山吧"]},
+    {"id": "study", "lines": ["这道题我看不懂", "老师讲得非常清楚", "只要你努力就一定能成功"]},
+    {"id": "food", "lines": ["他一边做饭一边听音乐", "妈妈做的饺子好吃死了", "你要不要再来一碗"]},
+    {"id": "audio-only", "subtitles": false, "lines": ["我的手机被偷了", "虽然很累但是很开心"]}
+  ]
+}

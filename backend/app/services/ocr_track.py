@@ -13,6 +13,9 @@ from dataclasses import dataclass
 from app.providers.ocr import OcrLine
 from app.services.textnorm import cjk_ratio, normalize, similarity, strip_punct
 
+# start_frame, end_frame, (text, score) readings
+type _Run = tuple[int, int, list[tuple[str, float]]]
+
 
 @dataclass
 class OcrSegment:
@@ -66,40 +69,50 @@ def track(
 ) -> list[OcrSegment]:
     step = 1000.0 / fps
     frames = remove_static_lines(frames, watermark_fraction)
-    runs: list[tuple[int, int, list[tuple[str, float]]]] = []  # start_frame, end_frame, variants
+
+    def matches(variants: list[tuple[str, float]], text: str) -> bool:
+        # Compare with every reading in the run, not just the last: one misread frame
+        # must not split a caption in two.
+        return max(similarity(v, text) for v, _ in variants) >= same_threshold
+
+    runs: list[_Run] = []
     for i, lines in enumerate(frames):
         text, score = frame_text(lines)
         if not text:
             continue
         if runs:
             start, end, variants = runs[-1]
-            prev_text = variants[-1][0]
-            if i - end <= 2 and similarity(prev_text, text) >= same_threshold:
-                variants.append((text, score))
-                runs[-1] = (start, i, variants)
+            if i - end <= 2 and matches(variants, text):
+                runs[-1] = (start, i, [*variants, (text, score)])
                 continue
         runs.append((i, i, [(text, score)]))
 
-    segments: list[OcrSegment] = []
-    for start, end, variants in runs:
-        n = len(variants)
-        best_conf = max(s for _, s in variants)
-        if n < min_frames and best_conf < 0.95:
+    # Drop flicker (single low-confidence frames), then re-join neighbouring runs of the
+    # same caption that a dropped misread had separated.
+    kept: list[_Run] = []
+    for run in runs:
+        _, _, variants = run
+        if len(variants) < min_frames and max(sc for _, sc in variants) < 0.95:
             continue
-        # Majority vote over variants; tie-break by average score.
-        counts = Counter(t for t, _ in variants)
-        text = max(
-            counts,
-            key=lambda t: (counts[t], sum(s for v, s in variants if v == t) / counts[t]),
+        if kept:
+            p_start, p_end, p_variants = kept[-1]
+            if run[0] - p_end <= 3 and matches(p_variants, _vote(variants)):
+                kept[-1] = (p_start, run[1], p_variants + variants)
+                continue
+        kept.append(run)
+
+    segments: list[OcrSegment] = []
+    for start, end, variants in kept:
+        n = len(variants)
+        segments.append(
+            OcrSegment(
+                start_ms=int(start * step),
+                end_ms=min(int((end + 1) * step), duration_ms or int((end + 1) * step)),
+                text=_vote(variants),
+                confidence=round(sum(sc for _, sc in variants) / n, 4),
+                frames=n,
+            )
         )
-        seg = OcrSegment(
-            start_ms=int(start * step),
-            end_ms=min(int((end + 1) * step), duration_ms or int((end + 1) * step)),
-            text=text,
-            confidence=round(sum(s for _, s in variants) / n, 4),
-            frames=n,
-        )
-        segments.append(seg)
 
     if duration_ms > 0:
         on_screen: Counter[str] = Counter()
@@ -108,3 +121,12 @@ def track(
         marks = {t for t, ms in on_screen.items() if ms >= watermark_fraction * duration_ms}
         segments = [s for s in segments if strip_punct(s.text) not in marks]
     return segments
+
+
+def _vote(variants: list[tuple[str, float]]) -> str:
+    """Majority vote over a run's readings; ties go to the higher average score."""
+    counts = Counter(t for t, _ in variants)
+    return max(
+        counts,
+        key=lambda t: (counts[t], sum(sc for v, sc in variants if v == t) / counts[t]),
+    )

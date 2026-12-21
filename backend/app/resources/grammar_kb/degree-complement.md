@@ -3,7 +3,7 @@ slug: degree-complement
 title: Degree complement (Verb + 得 + description)
 level: HSK 2
 pattern: Verb + 得 + (很) + Adjective · (Verb) + Object + Verb + 得 + Adj
-markers: 得很,得太,得真,得不错
+markers: 得很,得太,得真,得不错,得非常,得特别,得挺,得这么
 tags: complements, description
 ---
 

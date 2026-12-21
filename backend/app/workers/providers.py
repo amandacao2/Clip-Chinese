@@ -12,7 +12,7 @@ from app.providers.embeddings import (
     SentenceTransformersEmbedder,
 )
 from app.providers.llm import FakeLlm, LlmProvider, OllamaLlm, OpenAICompatibleLlm
-from app.providers.ocr import FakeOcr, NoOcr, OcrProvider, PaddleOcr
+from app.providers.ocr import FakeOcr, NoOcr, OcrProvider, PaddleOcr, TesseractOcr
 
 
 def build_asr(settings: Settings) -> AsrProvider:
@@ -31,6 +31,8 @@ def build_ocr(settings: Settings) -> OcrProvider:
         return FakeOcr()
     if settings.ocr_provider == "none":
         return NoOcr()
+    if settings.ocr_provider == "tesseract":
+        return TesseractOcr(settings.tesseract_lang)
     return PaddleOcr(settings.device)
 
 

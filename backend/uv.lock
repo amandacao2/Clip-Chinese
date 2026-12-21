@@ -484,6 +484,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+asr = [
+    { name = "faster-whisper" },
+]
 ml = [
     { name = "faster-whisper" },
     { name = "opencv-python-headless" },
@@ -514,6 +517,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.45.0" },
     { name = "email-validator", specifier = ">=2.4.0" },
     { name = "fastapi", specifier = ">=0.115" },
+    { name = "faster-whisper", marker = "extra == 'asr'", specifier = ">=1.2,<2" },
     { name = "faster-whisper", marker = "extra == 'ml'", specifier = ">=1.2,<2" },
     { name = "filetype", specifier = ">=1.2.0" },
     { name = "fsrs", specifier = ">=6.3.4" },
@@ -538,7 +542,7 @@ requires-dist = [
     { name = "structlog", specifier = ">=26.1.0" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.57.0" },
 ]
-provides-extras = ["ml"]
+provides-extras = ["asr", "ml"]
 
 [package.metadata.requires-dev]
 dev = [
