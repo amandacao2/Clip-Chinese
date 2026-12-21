@@ -22,4 +22,13 @@ export default tseslint.config(
       "@typescript-eslint/restrict-template-expressions": ["error", { allowNumber: true }],
     },
   },
+  {
+    extends: [js.configs.recommended, ...tseslint.configs.strictTypeChecked, prettier],
+    files: ["e2e/**/*.ts", "playwright.config.ts"],
+    languageOptions: {
+      ecmaVersion: 2023,
+      globals: globals.node,
+      parserOptions: { project: ["./tsconfig.node.json"], tsconfigRootDir: import.meta.dirname },
+    },
+  },
 );
