@@ -40,6 +40,33 @@ def load_pcm16k(wav: Path) -> Any:
     return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
 
 
+# Phrases Whisper is known to produce over silence or noise in Mandarin: they come
+# from video credits in its training data, not from the audio.
+HALLUCINATION_MARKERS = (
+    "请不吝点赞",
+    "订阅转发",
+    "打赏支持",
+    "明镜与点点",
+    "字幕由",
+    "字幕提供",
+    "amara.org",
+    "优优独播剧场",
+    "yoyotelevision",
+)
+
+
+def is_hallucination(
+    text: str, compression_ratio: float, no_speech_prob: float, avg_logprob: float
+) -> bool:
+    """Whisper segments to drop: loops, confident silence, and credit-roll text."""
+    if compression_ratio > 2.4:
+        return True
+    if no_speech_prob > 0.6 and avg_logprob < -1.0:
+        return True
+    squashed = "".join(text.lower().split())
+    return any(m in squashed for m in HALLUCINATION_MARKERS)
+
+
 class AsrProvider(Protocol):
     name: str
 
@@ -84,7 +111,12 @@ class FasterWhisperAsr:
         out: list[AsrSegment] = []
         for seg in segments:
             text = str(seg.text).strip()
-            if not text:
+            if not text or is_hallucination(
+                text,
+                float(seg.compression_ratio),
+                float(seg.no_speech_prob),
+                float(seg.avg_logprob),
+            ):
                 continue
             conf = segment_confidence(float(seg.avg_logprob), float(seg.no_speech_prob))
             out.append(AsrSegment(int(seg.start * 1000), int(seg.end * 1000), text, conf))
