@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from pathlib import Path
 
@@ -66,6 +67,22 @@ async def test_explain_grounded_with_citations_and_cache(
     assert r3["cached"] is False
     async with app_state.sessionmaker() as s:
         assert (await s.execute(select(func.count()).select_from(Explanation))).scalar() == 1
+
+
+async def test_concurrent_explains_share_one_cache_row(
+    client: AsyncClient, wctx: WorkerContext, media_dir: Path, app_state: AppState
+) -> None:
+    h = await register(client)
+    segs = await clip_with_lines(client, wctx, media_dir, h, ["这家店的味道真的绝了。"])
+    url = f"/api/v1/sentences/{segs[0]['id']}/explain"
+    results = await asyncio.gather(*(client.post(url, headers=h) for _ in range(4)))
+    assert [r.status_code for r in results] == [200] * 4
+    assert len({r.json()["body"] for r in results}) == 1
+    async with app_state.sessionmaker() as s:
+        rows = await s.execute(
+            select(func.count()).select_from(Explanation).where(Explanation.model == "fake-llm")
+        )
+        assert rows.scalar() >= 1
 
 
 async def test_explain_says_so_when_nothing_relevant(

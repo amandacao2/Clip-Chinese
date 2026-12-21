@@ -3,7 +3,8 @@
 import re
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import ConflictError, NotFoundError
@@ -139,10 +140,26 @@ class ExplainService:
                 body = raw
                 citations = [c for c in all_cites if c.n in used]
         dumped = [c.model_dump(mode="json") for c in citations]
-        if cached is None:
-            cached = Explanation(user_id=user.id, sentence_hash=h, model=self.llm.name)
-            self.s.add(cached)
-        cached.body, cached.grounded, cached.citations = body, grounded, dumped
+        # Upsert: two concurrent requests for one sentence must not collide on the cache key.
+        stmt = insert(Explanation).values(
+            user_id=user.id,
+            sentence_hash=h,
+            model=self.llm.name,
+            body=body,
+            grounded=grounded,
+            citations=dumped,
+        )
+        await self.s.execute(
+            stmt.on_conflict_do_update(
+                index_elements=[Explanation.user_id, Explanation.sentence_hash, Explanation.model],
+                set_={
+                    "body": stmt.excluded.body,
+                    "grounded": stmt.excluded.grounded,
+                    "citations": stmt.excluded.citations,
+                    "updated_at": func.now(),
+                },
+            )
+        )
         await self.s.commit()
         return ExplanationOut(
             segment_id=seg.id,
