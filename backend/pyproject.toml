@@ -74,7 +74,7 @@ warn_unused_ignores = true
 files = ["app", "evals"]
 
 [[tool.mypy.overrides]]
-module = ["filetype", "filetype.*", "arq.*", "jieba", "jieba.*", "pypinyin", "pypinyin.*", "opencc", "faster_whisper", "paddleocr", "genanki", "sentence_transformers", "ctranslate2", "torch", "torch.*", "paddle", "cv2", "testcontainers.*"]
+module = ["filetype", "filetype.*", "arq.*", "jieba", "jieba.*", "pypinyin", "pypinyin.*", "opencc", "faster_whisper", "paddleocr", "genanki", "sentence_transformers", "ctranslate2", "torch", "torch.*", "paddle", "cv2", "numpy", "numpy.*", "testcontainers.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

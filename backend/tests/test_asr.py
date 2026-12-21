@@ -40,3 +40,28 @@ def test_faster_whisper_real_model(media_dir: Path) -> None:
     asr = FasterWhisperAsr(os.environ["CLIPZH_TEST_WHISPER_MODEL"], device="cpu")
     # A pure tone has no speech: VAD should drop it.
     assert asr.transcribe(media_dir / "tone.wav") == []
+
+
+def test_load_pcm16k_reads_pipeline_wav(tmp_path: Path) -> None:
+    np = pytest.importorskip("numpy")
+    import wave
+
+    from app.providers.asr import load_pcm16k
+
+    def write(path: Path, rate: int, channels: int, frames: bytes) -> Path:
+        with wave.open(str(path), "wb") as w:
+            w.setnchannels(channels)
+            w.setsampwidth(2)
+            w.setframerate(rate)
+            w.writeframes(frames)
+        return path
+
+    pcm = np.array([0, 16384, -32768, 32767], dtype="<i2").tobytes() * 4000
+    samples = load_pcm16k(write(tmp_path / "ok.wav", 16000, 1, pcm))
+    assert samples.dtype == np.float32
+    assert len(samples) == 16000
+    assert samples[:3].tolist() == [0.0, 0.5, -1.0]
+    assert float(np.abs(samples).max()) <= 1.0
+
+    with pytest.raises(ValueError, match="16 kHz mono"):
+        load_pcm16k(write(tmp_path / "stereo.wav", 44100, 2, b"\0\0" * 200))
