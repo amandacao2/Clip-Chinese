@@ -84,7 +84,10 @@ async def eval_transcription(
         merged = "".join(s.text for s in merge(asr_segs, ocr_segs))
         if asr is not None:
             totals["merged"].add(clip.id, clip.reference, merged)
-        samples.append({"clip": clip.id, "reference": clip.reference, "merged": merged})
+        sample = {"clip": clip.id, "reference": clip.reference, "merged": merged}
+        if asr is not None:
+            sample["asr"] = "".join(s.text for s in asr_segs)
+        samples.append(sample)
     out: dict[str, Any] = {"samples": samples}
     if asr is not None:
         out["asr_cer"] = totals["asr"].cer
@@ -172,6 +175,11 @@ def check(report: dict[str, Any], thresholds: dict[str, float]) -> list[str]:
     return failures
 
 
+def _cell(text: str, limit: int = 60) -> str:
+    text = text.replace("|", "/").replace("\n", " ")
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 def to_markdown(report: dict[str, Any]) -> str:
     lines = ["| Metric | Value |", "| --- | --- |"]
     t, r = report.get("transcription", {}), report.get("retrieval", {})
@@ -192,6 +200,15 @@ def to_markdown(report: dict[str, Any]) -> str:
             lines.append(f"| {label} | {r[key]:.2f} |")
     if r:
         lines.append(f"\n{r['queries']} retrieval queries, embedder `{r['embedder']}`.")
+    per_clip = t.get("asr_per_clip", {})
+    if per_clip:
+        lines += ["", "| Clip | ASR CER | Reference | ASR output |", "| --- | --- | --- | --- |"]
+        for sample in t.get("samples", []):
+            cid = sample["clip"]
+            lines.append(
+                f"| {cid} | {per_clip.get(cid, 0.0):.0%} | {_cell(sample['reference'])} "
+                f"| {_cell(sample.get('asr', ''))} |"
+            )
     return "\n".join(lines) + "\n"
 
 
