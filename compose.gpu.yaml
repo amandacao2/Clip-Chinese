@@ -1,0 +1,26 @@
+# NVIDIA GPU worker: `make up-gpu` (needs the NVIDIA Container Toolkit).
+services:
+  worker:
+    image: ${IMAGE_PREFIX:-clipzh}/worker-gpu:${IMAGE_TAG:-local}
+    build:
+      context: backend
+      target: worker-gpu
+      secrets: [extra_ca]
+    environment:
+      CLIPZH_DEVICE: cuda
+      CLIPZH_WHISPER_MODEL: ${CLIPZH_WHISPER_MODEL:-large-v3}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

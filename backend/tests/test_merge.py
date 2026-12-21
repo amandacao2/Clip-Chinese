@@ -128,3 +128,11 @@ def test_track_rejoins_caption_split_by_a_misread_frame() -> None:
     assert segs[0].frames == 5
     assert segs[0].start_ms == 0
     assert segs[0].end_ms == 2400
+
+
+def test_merge_agreeing_but_shaky_ocr_does_not_overrule_confident_asr() -> None:
+    asr = [AsrSegment(0, 2000, "这家店的味道真的绝了", 0.92)]
+    ocr = [OcrSegment(0, 2000, "这家店的味道吉的绝了", 0.7, 5)]
+    (d,) = merge(asr, ocr)
+    assert d.text == "这家店的味道真的绝了"
+    assert d.source == SegmentSource.merged

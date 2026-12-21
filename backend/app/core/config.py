@@ -3,8 +3,10 @@
 from functools import lru_cache
 from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+DEV_JWT_SECRET = "dev-only-change-me-dev-only-change-me"  # noqa: S105 - refused when env=prod
 
 
 class Settings(BaseSettings):
@@ -37,7 +39,11 @@ class Settings(BaseSettings):
     presign_ttl_s: int = 3600
 
     # Auth
-    jwt_secret: SecretStr = SecretStr("dev-only-change-me-dev-only-change-me")
+    # Demo account created by `python -m app.seed demo` (skipped unless a password is set).
+    demo_email: str = "demo@clipzh.app"
+    demo_password: SecretStr | None = None
+
+    jwt_secret: SecretStr = SecretStr(DEV_JWT_SECRET)
     jwt_algorithm: str = "HS256"
     access_token_ttl_s: int = 15 * 60
     refresh_token_ttl_s: int = 30 * 24 * 3600
@@ -101,6 +107,17 @@ class Settings(BaseSettings):
         if isinstance(v, str) and not v.startswith("["):
             return [o.strip() for o in v.split(",") if o.strip()]
         return v
+
+    @model_validator(mode="after")
+    def _production_guards(self) -> "Settings":
+        if self.env != "prod":
+            return self
+        secret = self.jwt_secret.get_secret_value()
+        if secret == DEV_JWT_SECRET or len(secret) < 32:
+            raise ValueError("CLIPZH_JWT_SECRET must be set to a random value of 32+ characters")
+        if "*" in self.cors_origins:
+            raise ValueError("CLIPZH_CORS_ORIGINS must list explicit origins in production")
+        return self
 
 
 @lru_cache

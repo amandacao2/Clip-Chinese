@@ -4,7 +4,9 @@ For each ASR segment we gather the OCR captions overlapping it in time:
 
 * no OCR text: keep ASR (source=asr)
 * texts agree closely (similarity ≥ AGREE): take the OCR wording, which is usually
-  exact, keeping ASR's punctuation when the caption has none (source=merged)
+  exact, keeping ASR's punctuation when the caption has none; if the caption was read
+  with less confidence than the speech, resolve differing characters by confidence
+  instead (source=merged)
 * partial agreement (≥ COMBINE): align character by character and resolve each
   disagreement in favour of the more confident source (source=merged)
 * disagreement: keep whichever source is more confident (source=asr|ocr)
@@ -88,7 +90,13 @@ def merge(asr: list[AsrSegment], ocr: list[OcrSegment]) -> list[SegmentDraft]:
         ocr_conf = sum(ocr[i].confidence for i in hits) / len(hits)
         sim = similarity(asr_text, ocr_text)
         if sim >= AGREE:
-            text, source = _with_punct(ocr_text, asr_text), SegmentSource.merged
+            # Near-identical: captions are usually exact, but a shaky OCR read must not
+            # overrule a confident ASR character, so fall back to per-character voting.
+            if ocr_conf * OCR_WEIGHT >= seg.confidence:
+                text = _with_punct(ocr_text, asr_text)
+            else:
+                text = _with_punct(combine(asr_text, ocr_text, seg.confidence, ocr_conf), asr_text)
+            source = SegmentSource.merged
             conf = max(seg.confidence, ocr_conf * OCR_WEIGHT)
         elif sim >= COMBINE:
             text = _with_punct(combine(asr_text, ocr_text, seg.confidence, ocr_conf), asr_text)

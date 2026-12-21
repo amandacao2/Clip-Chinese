@@ -1,0 +1,161 @@
+# Local stack: `make up`, then open http://localhost:8080.
+# Settings come from .env (created from .env.example by `make up`).
+
+x-app-env: &app-env
+  CLIPZH_ENV: prod
+  CLIPZH_LOG_JSON: "true"
+  CLIPZH_JWT_SECRET: ${CLIPZH_JWT_SECRET:?set CLIPZH_JWT_SECRET in .env}
+  CLIPZH_CORS_ORIGINS: ${CLIPZH_PUBLIC_URL:-http://localhost:8080}
+  CLIPZH_COOKIE_SECURE: ${CLIPZH_COOKIE_SECURE:-false}
+  CLIPZH_DATABASE_URL: postgresql+asyncpg://clipzh:${POSTGRES_PASSWORD:-clipzh}@postgres:5432/clipzh
+  CLIPZH_REDIS_URL: redis://redis:6379/0
+  CLIPZH_S3_ENDPOINT_URL: http://minio:9000
+  CLIPZH_S3_PUBLIC_ENDPOINT_URL: ${CLIPZH_S3_PUBLIC_ENDPOINT_URL:-http://localhost:9000}
+  CLIPZH_S3_ACCESS_KEY: ${MINIO_ROOT_USER:-clipzh}
+  CLIPZH_S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+  CLIPZH_ASR_PROVIDER: ${CLIPZH_ASR_PROVIDER:-faster_whisper}
+  CLIPZH_WHISPER_MODEL: ${CLIPZH_WHISPER_MODEL:-small}
+  CLIPZH_OCR_PROVIDER: ${CLIPZH_OCR_PROVIDER:-paddle}
+  CLIPZH_LLM_PROVIDER: ${CLIPZH_LLM_PROVIDER:-ollama}
+  CLIPZH_LLM_BASE_URL: ${CLIPZH_LLM_BASE_URL:-http://ollama:11434}
+  CLIPZH_LLM_MODEL: ${CLIPZH_LLM_MODEL:-qwen2.5:3b}
+  CLIPZH_LLM_API_KEY: ${CLIPZH_LLM_API_KEY:-}
+  CLIPZH_EMBEDDING_PROVIDER: ${CLIPZH_EMBEDDING_PROVIDER:-ollama}
+  CLIPZH_EMBEDDING_BASE_URL: ${CLIPZH_EMBEDDING_BASE_URL:-http://ollama:11434}
+  CLIPZH_EMBEDDING_MODEL: ${CLIPZH_EMBEDDING_MODEL:-bge-m3}
+  CLIPZH_DEMO_EMAIL: ${CLIPZH_DEMO_EMAIL:-demo@clipzh.app}
+  CLIPZH_DEMO_PASSWORD: ${CLIPZH_DEMO_PASSWORD:-}
+
+x-backend: &backend
+  image: ${IMAGE_PREFIX:-clipzh}/api:${IMAGE_TAG:-local}
+  build:
+    context: backend
+    target: api
+    secrets: [extra_ca]
+  environment: *app-env
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: [no-new-privileges:true]
+  cap_drop: [ALL]
+
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg16@sha256:33198da2828a14c30348d2ccb4750833d5ed9a44c88d840a0e523d7417120337
+    environment:
+      POSTGRES_USER: clipzh
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-clipzh}
+      POSTGRES_DB: clipzh
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U clipzh -d clipzh]
+      interval: 3s
+      retries: 30
+    restart: unless-stopped
+
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    command: [redis-server, --appendonly, "yes"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      retries: 30
+    restart: unless-stopped
+
+  minio:
+    image: chainguard/minio:latest@sha256:f6ecf956e424c4c2e1fc441a1066a49bf6fc941712572799185bc9670a595990
+    command: [server, /data, --console-address, ":9001"]
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-clipzh}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?set MINIO_ROOT_PASSWORD in .env}
+    # The browser fetches media with presigned URLs, so the API port is published.
+    ports: ["${MINIO_PORT:-9000}:9000"]
+    volumes: [miniodata:/data]
+    restart: unless-stopped
+
+  ollama:
+    profiles: [ollama]
+    image: ollama/ollama:latest@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    volumes: [ollama:/root/.ollama]
+    restart: unless-stopped
+
+  ollama-pull:
+    profiles: [ollama]
+    image: ollama/ollama:latest@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    depends_on: [ollama]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: [/bin/sh, -c]
+    command:
+      - >-
+        until ollama list >/dev/null 2>&1; do sleep 1; done;
+        ollama pull ${CLIPZH_LLM_MODEL:-qwen2.5:3b} && ollama pull ${CLIPZH_EMBEDDING_MODEL:-bge-m3}
+    restart: "no"
+
+  migrate:
+    <<: *backend
+    command: [alembic, upgrade, head]
+    restart: "no"
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  seed:
+    <<: *backend
+    command: [python3.12, -m, app.seed, all]
+    restart: "no"
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      minio: { condition: service_started }
+      ollama-pull: { condition: service_completed_successfully, required: false }
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+      minio: { condition: service_started }
+
+  worker:
+    image: ${IMAGE_PREFIX:-clipzh}/${WORKER_IMAGE:-worker}:${IMAGE_TAG:-local}
+    build:
+      context: backend
+      target: ${WORKER_TARGET:-worker}
+      secrets: [extra_ca]
+    environment: *app-env
+    volumes: [models:/models]
+    tmpfs: [/tmp]
+    read_only: true
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    stop_grace_period: 90s
+    restart: unless-stopped
+    depends_on:
+      seed: { condition: service_completed_successfully }
+
+  web:
+    image: ${IMAGE_PREFIX:-clipzh}/web:${IMAGE_TAG:-local}
+    build:
+      context: frontend
+      target: web
+      secrets: [extra_ca]
+    ports: ["${WEB_PORT:-8080}:8080"]
+    read_only: true
+    # nginx renders its config from the template at start-up, so conf.d is writable.
+    tmpfs: [/tmp, "/etc/nginx/conf.d:uid=101,gid=101,mode=0755"]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    depends_on: [api]
+
+# Only for building behind a TLS-intercepting proxy: EXTRA_CA_FILE=/path/to/ca.pem.
+secrets:
+  extra_ca:
+    file: ${EXTRA_CA_FILE:-/dev/null}
+
+volumes:
+  pgdata:
+  redisdata:
+  miniodata:
+  models:
+  ollama:
