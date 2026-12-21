@@ -26,6 +26,20 @@ def segment_confidence(avg_logprob: float, no_speech_prob: float) -> float:
     return round(min(max(conf, 0.0), 1.0), 4)
 
 
+def load_pcm16k(wav: Path) -> Any:
+    """Read the pipeline's 16 kHz mono PCM WAV as float32 samples in [-1, 1]."""
+    import numpy as np
+
+    with wave.open(str(wav), "rb") as w:
+        if (w.getframerate(), w.getnchannels(), w.getsampwidth()) != (16000, 1, 2):
+            raise ValueError(
+                f"expected 16 kHz mono 16-bit PCM, got {w.getframerate()} Hz, "
+                f"{w.getnchannels()} ch, {8 * w.getsampwidth()}-bit"
+            )
+        frames = w.readframes(w.getnframes())
+    return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
+
+
 class AsrProvider(Protocol):
     name: str
 
@@ -54,8 +68,10 @@ class FasterWhisperAsr:
         log.info("asr_loaded", model=model, device=dev, compute_type=compute_type)
 
     def transcribe(self, wav: Path) -> list[AsrSegment]:
+        # Hand Whisper decoded samples: its own decoder goes through PyAV, whose
+        # API changes between releases have broken it before.
         segments, _info = self._model.transcribe(
-            str(wav),
+            load_pcm16k(wav),
             language="zh",
             task="transcribe",
             beam_size=5,
