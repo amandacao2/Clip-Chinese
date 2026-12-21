@@ -76,3 +76,4 @@ def test_is_hallucination_filters_loops_silence_and_credits() -> None:
     assert not is_hallucination("嗯", 1.0, 0.9, -0.4)
     assert is_hallucination("请不吝点赞 订阅 转发 打赏支持明镜与点点栏目", 1.1, 0.2, -0.5)
     assert is_hallucination("字幕由 Amara.org 社区提供", 1.1, 0.2, -0.5)
+    assert is_hallucination("Sui 1 使用简体中文。", 1.1, 0.2, -0.5)
