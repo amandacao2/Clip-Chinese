@@ -1,0 +1,21 @@
+# Data stores for local development (`make dev-deps`): localhost-only ports and fixed
+# development credentials matching backend/.env.example. Not for deployment.
+name: clipzh-dev
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.1-pg16@sha256:33198da2828a14c30348d2ccb4750833d5ed9a44c88d840a0e523d7417120337
+    environment: { POSTGRES_USER: clipzh, POSTGRES_PASSWORD: clipzh, POSTGRES_DB: clipzh }
+    ports: ["127.0.0.1:5432:5432"]
+    volumes: [pgdata:/var/lib/postgresql/data]
+  redis:
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    ports: ["127.0.0.1:6379:6379"]
+  minio:
+    image: chainguard/minio:latest@sha256:f6ecf956e424c4c2e1fc441a1066a49bf6fc941712572799185bc9670a595990
+    command: [server, /data]
+    environment: { MINIO_ROOT_USER: minioadmin, MINIO_ROOT_PASSWORD: minioadmin }
+    ports: ["127.0.0.1:9000:9000"]
+    volumes: [miniodata:/data]
+volumes:
+  pgdata:
+  miniodata:
