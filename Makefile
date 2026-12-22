@@ -5,7 +5,7 @@ BACKEND := cd backend &&
 FRONTEND := cd frontend &&
 
 help: ## Show targets
-	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
+	@grep -E '^[a-zA-Z0-9_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2}'
 
 install: ## Install backend and frontend deps
 	$(BACKEND) uv sync
@@ -40,6 +40,9 @@ up-gpu: .env ## Same, with the CUDA worker (NVIDIA Container Toolkit required)
 	$(COMPOSE_GPU) up -d --build --wait api web
 	$(COMPOSE_GPU) up -d --build worker
 
+dev-deps: ## Data stores for local development (localhost ports, dev credentials)
+	docker compose -f compose.dev.yaml up -d
+
 down: ## Stop the stack (keeps data volumes)
 	$(COMPOSE) down
 
@@ -55,4 +58,4 @@ e2e: ## Playwright end-to-end test against the running stack
 evals: ## Evaluation harness (needs Postgres, espeak-ng, tesseract; see backend/evals)
 	$(BACKEND) uv run python -m evals.run
 
-.PHONY: help install lint typecheck test check up up-gpu down logs seed e2e evals
+.PHONY: help install lint typecheck test check up up-gpu dev-deps down logs seed e2e evals
