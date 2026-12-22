@@ -75,6 +75,7 @@ function ReviewSession({ initial, total }: { initial: DueCard[]; total: number }
               return rating === "again" ? [...rest, card] : rest;
             });
             void qc.invalidateQueries({ queryKey: keys.cards });
+            void qc.invalidateQueries({ queryKey: keys.due });
           },
         },
       );
