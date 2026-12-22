@@ -1,0 +1,155 @@
+# Default values for clipzh. Every app setting is a CLIPZH_* environment variable; the
+# common ones are exposed under `config`, anything else can go in `extraEnv`.
+
+global:
+  imageRegistry: ghcr.io/amandacao2/clip-chinese
+  imageTag: ""          # defaults to the chart appVersion
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+
+# Public URL of the web app (CORS origin and cookie scope).
+publicUrl: http://localhost:8080
+
+config:
+  asrProvider: faster_whisper      # faster_whisper | fake
+  whisperModel: small
+  ocrProvider: paddle              # paddle | tesseract | none | fake
+  llmProvider: openai              # openai | ollama | fake
+  llmBaseUrl: https://api.openai.com/v1
+  llmModel: gpt-4o-mini
+  embeddingProvider: openai        # sentence_transformers | openai | ollama | fake
+  embeddingModel: text-embedding-3-small
+  embeddingBaseUrl: ""
+  device: auto                     # auto | cpu | cuda
+  logLevel: INFO
+  maxUploadMb: 200
+  workerConcurrency: 2
+  demoEmail: demo@clipzh.app
+
+extraEnv: []
+
+# Secrets. Leave values empty to have the chart generate them once (kept across
+# upgrades), or point `existingSecret` at a Secret with the same keys.
+secrets:
+  existingSecret: ""
+  jwtSecret: ""
+  llmApiKey: ""
+  embeddingApiKey: ""
+  demoPassword: ""                 # empty: no demo account
+
+api:
+  replicas: 2
+  image: api
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 768Mi }
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  podDisruptionBudget: { minAvailable: 1 }
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  replicas: 1                      # ignored when keda.enabled
+  image: worker                    # worker-gpu for the CUDA image
+  resources:
+    requests: { cpu: "1", memory: 2Gi }
+    limits: { cpu: "4", memory: 6Gi }
+  gpu: 0                           # nvidia.com/gpu per pod (use with image: worker-gpu)
+  terminationGracePeriodSeconds: 120
+  modelCache:
+    size: 10Gi
+    storageClass: ""
+    # Pods share one ReadWriteMany volume when available; otherwise each pod caches in
+    # an emptyDir (models re-download per pod).
+    persistent: false
+    accessMode: ReadWriteMany
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Scale workers on queue depth (needs KEDA installed in the cluster).
+keda:
+  enabled: false
+  minReplicaCount: 0
+  maxReplicaCount: 5
+  jobsPerWorker: 2
+  pollingInterval: 15
+  cooldownPeriod: 300
+
+web:
+  replicas: 2
+  image: web
+  resources:
+    requests: { cpu: 25m, memory: 32Mi }
+    limits: { cpu: 250m, memory: 128Mi }
+
+migrations:
+  # Runs `alembic upgrade head` as a hook: after install, before every upgrade.
+  enabled: true
+seed:
+  # Loads dictionary, HSK list, grammar KB (and the demo account) after install/upgrade.
+  enabled: true
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: clipzh.example.com
+  tls: []
+  # Browsers fetch media with presigned URLs, so object storage needs a public host too.
+  mediaHost: media.clipzh.example.com
+
+postgres:
+  enabled: true
+  image: pgvector/pgvector:0.8.1-pg16@sha256:33198da2828a14c30348d2ccb4750833d5ed9a44c88d840a0e523d7417120337
+  password: ""                     # generated when empty
+  storage: 10Gi
+  storageClass: ""
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  # When disabled, provide the full SQLAlchemy URL (postgresql+asyncpg://...).
+  externalUrl: ""
+
+redis:
+  enabled: true
+  image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+  storage: 1Gi
+  storageClass: ""
+  resources:
+    requests: { cpu: 50m, memory: 64Mi }
+    limits: { cpu: 500m, memory: 256Mi }
+  externalUrl: ""
+
+minio:
+  enabled: true
+  image: chainguard/minio:latest@sha256:f6ecf956e424c4c2e1fc441a1066a49bf6fc941712572799185bc9670a595990
+  rootUser: clipzh
+  rootPassword: ""                 # generated when empty
+  storage: 20Gi
+  storageClass: ""
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+    limits: { cpu: "1", memory: 1Gi }
+  # External S3: set enabled=false and fill these (credentials go in the Secret).
+  bucket: clipzh-media
+  externalEndpoint: ""
+  # URL browsers use for presigned media links.
+  publicEndpoint: http://localhost:9000
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+  seccompProfile: { type: RuntimeDefault }
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: { drop: [ALL] }

@@ -1,0 +1,55 @@
+{{- define "clipzh.jobPod" -}}
+spec:
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 600
+  template:
+    metadata:
+      labels: {{- include "clipzh.selector" (dict "root" .root "component" .component) | nindent 8 }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .root.Values.global.imagePullSecrets }}
+      imagePullSecrets: {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext: {{- toYaml .root.Values.podSecurityContext | nindent 8 }}
+      initContainers: {{- include "clipzh.waitForDeps" .root | nindent 8 }}
+      containers:
+        - name: {{ .component }}
+          image: {{ include "clipzh.image" (dict "root" .root "name" .root.Values.api.image) }}
+          imagePullPolicy: {{ .root.Values.global.imagePullPolicy }}
+          securityContext: {{- toYaml .root.Values.containerSecurityContext | nindent 12 }}
+          command: {{- toYaml .command | nindent 12 }}
+          envFrom: {{- include "clipzh.envFrom" .root | nindent 12 }}
+          env: {{- include "clipzh.env" .root | nindent 12 }}
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+          volumeMounts: [{ name: tmp, mountPath: /tmp }]
+      volumes: [{ name: tmp, emptyDir: {} }]
+{{- end -}}
+{{- if .Values.migrations.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "clipzh.fullname" . }}-migrate-{{ .Release.Revision }}
+  labels: {{- include "clipzh.labels" . | nindent 4 }}
+  annotations:
+    # After install (the database is part of the release), before every upgrade.
+    helm.sh/hook: post-install,pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+{{ include "clipzh.jobPod" (dict "root" . "component" "migrate" "command" (list "alembic" "upgrade" "head")) }}
+{{- end }}
+{{- if .Values.seed.enabled }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "clipzh.fullname" . }}-seed-{{ .Release.Revision }}
+  labels: {{- include "clipzh.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "5"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+{{ include "clipzh.jobPod" (dict "root" . "component" "seed" "command" (list "python3.12" "-m" "app.seed" "all")) }}
+{{- end }}

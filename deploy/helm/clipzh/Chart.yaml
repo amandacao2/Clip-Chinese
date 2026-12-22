@@ -1,0 +1,8 @@
+apiVersion: v2
+name: clipzh
+description: Clip to Chinese - turn Mandarin clips into study packs (API, workers, web, data stores)
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+kubeVersion: ">=1.27.0-0"
+keywords: [mandarin, asr, ocr, flashcards]

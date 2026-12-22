@@ -1,0 +1,35 @@
+# Values for the CI smoke test on kind: locally built images, fake model providers,
+# minimal resources.
+global:
+  imageRegistry: clipzh
+  imageTag: local
+  imagePullPolicy: Never
+config:
+  asrProvider: fake
+  ocrProvider: tesseract
+  llmProvider: fake
+  embeddingProvider: fake
+  workerConcurrency: 2
+secrets:
+  demoPassword: kind-demo-password
+api:
+  autoscaling: { enabled: false }
+  replicas: 1
+  podDisruptionBudget: null
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { cpu: "1", memory: 768Mi }
+worker:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { cpu: "2", memory: 1536Mi }
+web:
+  replicas: 1
+postgres:
+  storage: 1Gi
+  resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: "1", memory: 512Mi } }
+redis:
+  storage: 256Mi
+minio:
+  storage: 2Gi
+  resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { cpu: "1", memory: 512Mi } }

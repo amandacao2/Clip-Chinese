@@ -1,0 +1,36 @@
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "clipzh.fullname" . }}
+  labels: {{- include "clipzh.labels" . | nindent 4 }}
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "{{ add .Values.config.maxUploadMb 10 }}m"
+    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
+    {{- with .Values.ingress.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls: {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    # The web pods serve the SPA and proxy /api (minus internal endpoints) to the api.
+    - host: {{ .Values.ingress.host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ include "clipzh.fullname" . }}-web, port: { name: http } } }
+    {{- if .Values.minio.enabled }}
+    - host: {{ .Values.ingress.mediaHost | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: {{ include "clipzh.minioHost" . }}, port: { name: s3 } } }
+    {{- end }}
+{{- end }}

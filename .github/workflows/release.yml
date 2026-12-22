@@ -1,0 +1,45 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+      packages: write
+
+  images:
+    needs: ci
+    uses: ./.github/workflows/images.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tags: ${{ github.ref_name }}
+      gpu: true
+
+  release:
+    needs: images
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: azure/setup-helm@v5
+      - name: Package chart pinned to this release's images
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sed -i "s/^version: .*/version: ${version}/; s/^appVersion: .*/appVersion: \"${GITHUB_REF_NAME}\"/" \
+            deploy/helm/clipzh/Chart.yaml
+          sed -i "s#^  imageRegistry: .*#  imageRegistry: ghcr.io/${GITHUB_REPOSITORY,,}#" deploy/helm/clipzh/values.yaml
+          helm package deploy/helm/clipzh -d dist
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/*.tgz --generate-notes --verify-tag
