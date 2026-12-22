@@ -31,7 +31,7 @@ jobs:
       - name: Skip the CUDA worker unless requested
         id: skip
         run: echo "skip=${{ matrix.gpu == true && !inputs.gpu }}" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         if: steps.skip.outputs.skip != 'true'
       - name: Free disk space for the CUDA image
         if: steps.skip.outputs.skip != 'true' && matrix.gpu == true
