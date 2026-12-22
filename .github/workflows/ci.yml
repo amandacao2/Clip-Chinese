@@ -100,7 +100,7 @@ jobs:
         working-directory: frontend
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -128,7 +128,7 @@ jobs:
           # embedding extras pull in transitively; app code never imports it.
           uvx pip-audit --disable-pip --no-deps -r /tmp/requirements.txt \
             --ignore-vuln CVE-2026-137940
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
       - name: npm audit (production dependencies)
@@ -194,7 +194,7 @@ jobs:
           for i in $(seq 30); do curl -fs localhost:8080/nginx-health && curl -fs localhost:8000/healthz && break; sleep 1; done
       - name: Smoke test
         run: BASE_URL=http://localhost:8080 API_URL=http://localhost:8000 deploy/smoke-test.sh
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
