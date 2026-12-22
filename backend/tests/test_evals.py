@@ -81,3 +81,18 @@ async def test_rendered_clip_round_trips_through_tesseract(tmp_path: Path) -> No
     assert len(segments) == 2
     assert segments[0].end_ms <= clip.cues[1].start_ms + 800
     assert all("clipzh" not in s.text for s in segments)
+
+
+@needs_tools
+def test_tesseract_frame_timeout_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    slow = tmp_path / "slow-tesseract"
+    slow.write_text("#!/bin/sh\nsleep 5\n")
+    slow.chmod(0o755)
+    frame = tmp_path / "f_000001.png"
+    frame.write_bytes(b"")
+    ocr = TesseractOcr(timeout_s=0.3)
+    ocr.binary = str(slow)
+    monkeypatch.setattr(ocr, "_binarise", lambda f: f)
+    assert ocr.read([frame]) == [[]]

@@ -2,6 +2,7 @@
 
 import csv
 import io
+import os
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -12,6 +13,13 @@ from app.core.logging import get_logger
 from app.providers.device import resolve_device
 
 log = get_logger(__name__)
+
+
+# One OpenMP thread per tesseract process: frames are already processed in
+# parallel by worker jobs, and under a container CPU quota tesseract's default of
+# one thread per host core gets throttled into multi-second stalls.
+def _tesseract_env() -> dict[str, str]:
+    return {**os.environ, "OMP_THREAD_LIMIT": "1"}
 
 
 @dataclass(frozen=True)
@@ -130,13 +138,18 @@ class TesseractOcr:
         except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
             log.warning("ocr_preprocess_failed", frame=frame.name, error=str(exc))
             return []
-        proc = subprocess.run(  # noqa: S603 - fixed binary, no shell
-            [self.binary, str(image), "stdout", "-l", self.lang, "--psm", "6", "tsv"],
-            capture_output=True,
-            text=True,
-            timeout=self.timeout_s,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(  # noqa: S603 - fixed binary, no shell
+                [self.binary, str(image), "stdout", "-l", self.lang, "--psm", "6", "tsv"],
+                capture_output=True,
+                text=True,
+                timeout=self.timeout_s,
+                check=False,
+                env=_tesseract_env(),
+            )
+        except subprocess.TimeoutExpired:
+            log.warning("tesseract_timeout", frame=frame.name, timeout_s=self.timeout_s)
+            return []
         if proc.returncode != 0:
             log.warning("tesseract_failed", frame=frame.name, error=proc.stderr[-300:])
             return []
