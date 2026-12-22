@@ -123,7 +123,11 @@ jobs:
         working-directory: backend
         run: |
           uv export --frozen --no-dev --all-extras --no-hashes --no-emit-project -o /tmp/requirements.txt
-          uvx pip-audit --disable-pip --no-deps -r /tmp/requirements.txt
+          # Ignored until a fixed release exists (Dependabot raises the bump then):
+          # CVE-2026-137940 affects pillow 13.0.0, which only the optional OCR/
+          # embedding extras pull in transitively; app code never imports it.
+          uvx pip-audit --disable-pip --no-deps -r /tmp/requirements.txt \
+            --ignore-vuln CVE-2026-137940
       - uses: actions/setup-node@v6
         with:
           node-version: 22
@@ -142,7 +146,9 @@ jobs:
       - uses: docker/setup-buildx-action@v4
       - name: Build images
         run: |
-          docker buildx bake --load -f compose.yaml api worker web \
+          # extra_ca defaults to /dev/null when EXTRA_CA_FILE is unset; bake
+          # needs that path allowed explicitly.
+          docker buildx bake --load --allow=fs.read=/dev/null -f compose.yaml api worker web \
             --set '*.cache-from=type=gha' --set '*.cache-to=type=gha,mode=max'
         env:
           CLIPZH_JWT_SECRET: unused-at-build-time
