@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -19,8 +20,8 @@ jobs:
       run:
         working-directory: backend
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
           enable-cache: true
@@ -64,8 +65,8 @@ jobs:
       CLIPZH_DEVICE: cpu
       CLIPZH_MODEL_CACHE_DIR: ${{ github.workspace }}/.models
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
         with:
           python-version: "3.12"
           enable-cache: true
@@ -74,7 +75,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             ffmpeg espeak-ng tesseract-ocr tesseract-ocr-chi-sim fonts-noto-cjk
-      - uses: actions/cache@v4
+      - uses: actions/cache@v5
         with:
           path: ${{ github.workspace }}/.models
           key: whisper-small-v1
@@ -86,7 +87,7 @@ jobs:
       - name: Publish results
         if: always()
         run: cat evals/results/latest.md >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: eval-results
@@ -98,8 +99,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -110,3 +111,113 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
+  security:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - name: Python dependency audit (pip-audit)
+        working-directory: backend
+        run: |
+          uv export --frozen --no-dev --all-extras --no-hashes --no-emit-project -o /tmp/requirements.txt
+          uvx pip-audit --disable-pip --no-deps -r /tmp/requirements.txt
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: npm audit (production dependencies)
+        working-directory: frontend
+        run: npm audit --omit=dev --audit-level=high
+
+  deploy-kind:
+    needs: [backend, frontend]
+    runs-on: ubuntu-24.04
+    env:
+      IMAGE_PREFIX: clipzh
+      IMAGE_TAG: local
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v4
+      - name: Build images
+        run: |
+          docker buildx bake --load -f compose.yaml api worker web \
+            --set '*.cache-from=type=gha' --set '*.cache-to=type=gha,mode=max'
+        env:
+          CLIPZH_JWT_SECRET: unused-at-build-time
+          MINIO_ROOT_PASSWORD: unused-at-build-time
+      - name: Scan images (Trivy, fixable critical CVEs)
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: image
+          image-ref: clipzh/api:local
+          severity: CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: clipzh
+          config: deploy/kind-config.yaml
+      - name: Load images into kind
+        run: |
+          for img in api worker web; do kind load docker-image "clipzh/$img:local" --name clipzh; done
+      - name: Install KEDA
+        run: |
+          helm repo add kedacore https://kedacore.github.io/charts
+          helm install keda kedacore/keda -n keda --create-namespace --wait --timeout 5m
+      - name: Helm lint
+        run: helm lint deploy/helm/clipzh -f deploy/helm/clipzh/ci/kind-values.yaml
+      - name: Install chart (workers scale from zero on queue depth)
+        run: |
+          helm install clipzh deploy/helm/clipzh -n clipzh --create-namespace \
+            -f deploy/helm/clipzh/ci/kind-values.yaml --set keda.enabled=true \
+            --wait --timeout 10m
+          kubectl -n clipzh get pods,svc,scaledobject,jobs
+      - name: Upgrade (migrations run as a pre-upgrade hook)
+        run: |
+          helm upgrade clipzh deploy/helm/clipzh -n clipzh \
+            -f deploy/helm/clipzh/ci/kind-values.yaml --set keda.enabled=true \
+            --wait --timeout 10m
+          test "$(kubectl -n clipzh get scaledobject clipzh-worker -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')" = True
+      - name: Port-forward
+        run: |
+          kubectl -n clipzh port-forward svc/clipzh-web 8080:8080 >/tmp/pf-web.log 2>&1 &
+          kubectl -n clipzh port-forward svc/clipzh-minio 9000:9000 >/tmp/pf-minio.log 2>&1 &
+          kubectl -n clipzh port-forward svc/clipzh-api 8000:8000 >/tmp/pf-api.log 2>&1 &
+          for i in $(seq 30); do curl -fs localhost:8080/nginx-health && curl -fs localhost:8000/healthz && break; sleep 1; done
+      - name: Smoke test
+        run: BASE_URL=http://localhost:8080 API_URL=http://localhost:8000 deploy/smoke-test.sh
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: End-to-end test (Playwright)
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          E2E_BASE_URL=http://localhost:8080 npx playwright test
+      - name: Diagnostics
+        if: failure()
+        run: |
+          kubectl -n clipzh get all,scaledobject,jobs -o wide || true
+          kubectl -n clipzh describe pods || true
+          kubectl -n clipzh logs -l app.kubernetes.io/instance=clipzh --all-containers --tail=200 --prefix || true
+      - uses: actions/upload-artifact@v6
+        if: failure()
+        with:
+          name: playwright-report
+          path: frontend/playwright-report/
+
+  publish:
+    # Images for every commit on main, tagged with the commit SHA and `main`.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [backend, frontend, evals, security, deploy-kind]
+    uses: ./.github/workflows/images.yml
+    permissions:
+      contents: read
+      packages: write
+    with:
+      tags: main

@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "clipzh.fullname" . }}-config
+  labels: {{- include "clipzh.labels" . | nindent 4 }}
+data:
+  CLIPZH_ENV: prod
+  CLIPZH_LOG_JSON: "true"
+  CLIPZH_LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  CLIPZH_CORS_ORIGINS: {{ .Values.publicUrl | quote }}
+  CLIPZH_COOKIE_SECURE: {{ hasPrefix "https://" .Values.publicUrl | quote }}
+  CLIPZH_S3_ENDPOINT_URL: {{ ternary (printf "http://%s:9000" (include "clipzh.minioHost" .)) .Values.minio.externalEndpoint .Values.minio.enabled | quote }}
+  CLIPZH_S3_PUBLIC_ENDPOINT_URL: {{ .Values.minio.publicEndpoint | quote }}
+  CLIPZH_S3_BUCKET: {{ .Values.minio.bucket | quote }}
+  CLIPZH_MAX_UPLOAD_BYTES: {{ mul .Values.config.maxUploadMb 1048576 | quote }}
+  CLIPZH_ASR_PROVIDER: {{ .Values.config.asrProvider | quote }}
+  CLIPZH_WHISPER_MODEL: {{ .Values.config.whisperModel | quote }}
+  CLIPZH_OCR_PROVIDER: {{ .Values.config.ocrProvider | quote }}
+  CLIPZH_LLM_PROVIDER: {{ .Values.config.llmProvider | quote }}
+  CLIPZH_LLM_BASE_URL: {{ .Values.config.llmBaseUrl | quote }}
+  CLIPZH_LLM_MODEL: {{ .Values.config.llmModel | quote }}
+  CLIPZH_EMBEDDING_PROVIDER: {{ .Values.config.embeddingProvider | quote }}
+  CLIPZH_EMBEDDING_MODEL: {{ .Values.config.embeddingModel | quote }}
+  {{- with .Values.config.embeddingBaseUrl }}
+  CLIPZH_EMBEDDING_BASE_URL: {{ . | quote }}
+  {{- end }}
+  CLIPZH_DEVICE: {{ .Values.config.device | quote }}
+  CLIPZH_WORKER_CONCURRENCY: {{ .Values.config.workerConcurrency | quote }}
+  CLIPZH_DEMO_EMAIL: {{ .Values.config.demoEmail | quote }}
+  CLIPZH_TMP_DIR: /tmp/clipzh
+  CLIPZH_MODEL_CACHE_DIR: /models
