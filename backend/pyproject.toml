@@ -36,8 +36,11 @@ dependencies = [
 # Model runtimes, installed in worker images only. Without them, select the "tesseract"
 # OCR provider, a hosted/Ollama embedding provider, or the "fake" providers (tests).
 asr = ["faster-whisper>=1.2,<2"]
-# (paddleocr brings its own pinned OpenCV; a second build would overwrite it in cv2/.)
-ocr = ["paddleocr>=3.2,<4", "paddlepaddle>=3.1,<4"]
+# PaddleOCR's models run on ONNX Runtime on CPUs: PaddlePaddle is 700 MB larger and has no
+# Linux arm64 wheels (Docker on Apple silicon). Only the CUDA worker installs it.
+# paddleocr brings its own pinned OpenCV; a second build would overwrite it in cv2/.
+ocr = ["paddleocr>=3.8,<4", "onnxruntime>=1.20"]
+ocr-gpu = ["clipzh[ocr]", "paddlepaddle>=3.1,<4"]
 embeddings = ["sentence-transformers>=5"]
 ml = ["clipzh[asr,ocr,embeddings]"]
 

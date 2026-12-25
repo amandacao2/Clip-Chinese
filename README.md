@@ -36,7 +36,7 @@ than real translations.</sub>
 
 ## Quick start
 
-Requirements: Docker with Compose v2, `make`, `openssl`, ~10 GB disk for images and
+Requirements: Docker with Compose v2, `make`, `openssl`, ~8 GB disk for images and
 models (see [Disk space](#disk-space)).
 
 ```bash
@@ -50,7 +50,7 @@ demo account with one clip. It prints the demo login when it is done; open
 <http://localhost:8080>.
 
 The first run downloads models (Ollama `qwen2.5:3b` and `bge-m3`, faster-whisper
-`small`, PaddleOCR PP-OCRv5), so the demo clip takes a few minutes to finish. To use
+`small`, PaddleOCR), so the demo clip takes a few minutes to finish. To use
 OpenAI instead of Ollama, set in `.env`:
 
 ```bash
@@ -83,7 +83,7 @@ inside Docker are no longer used; `docker volume rm clip-chinese_ollama` frees t
 
 | | Approximate size |
 | --- | --- |
-| App, worker and web images | 3.2 GB |
+| App, worker and web images | 2.3 GB |
 | Postgres, Redis and MinIO images | 0.9 GB |
 | Ollama in Docker (CPU-only build) | 0.25 GB |
 | Ollama models (`qwen2.5:3b`, `bge-m3`) | 3.1 GB |
@@ -198,12 +198,12 @@ Auth (per client IP), upload and explain (per user) endpoints are rate limited i
 
 | | CPU (`make up`) | NVIDIA GPU (`make up-gpu`) |
 | --- | --- | --- |
-| Worker image | `worker`: faster-whisper (CTranslate2), PaddleOCR CPU, Tesseract | `worker-gpu`: CUDA 12.6 + cuDNN, faster-whisper on CUDA, `paddlepaddle-gpu` |
+| Worker image | `worker`: faster-whisper (CTranslate2), PaddleOCR on ONNX Runtime, Tesseract | `worker-gpu`: CUDA 12.6 + cuDNN, faster-whisper on CUDA, `paddlepaddle-gpu` |
 | Default Whisper model | `small` | `large-v3` |
 | Needs | 4+ cores, 8 GB RAM | NVIDIA driver + Container Toolkit |
 
 `CLIPZH_DEVICE=auto` picks CUDA when available. Lighter options: `CLIPZH_OCR_PROVIDER=tesseract`
-(no Paddle download, worse on stylised fonts), `CLIPZH_WHISPER_MODEL=base`, or
+(no OCR model download, worse on stylised fonts), `CLIPZH_WHISPER_MODEL=base`, or
 `CLIPZH_OCR_PROVIDER=none` for audio-only use. Models download on first use into the
 `models` volume (`CLIPZH_MODEL_CACHE_DIR`).
 

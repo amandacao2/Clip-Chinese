@@ -1,6 +1,7 @@
 """Burned-in subtitle OCR providers."""
 
 import csv
+import importlib.util
 import io
 import os
 import shutil
@@ -37,21 +38,25 @@ class OcrProvider(Protocol):
 
 
 class PaddleOcr:
-    """PaddleOCR 3.x (PP-OCRv5) Chinese detector + recogniser, loaded once per process."""
+    """PaddleOCR 3.x Chinese detector + recogniser, loaded once per process.
+
+    Runs on ONNX Runtime on CPUs, and on PaddlePaddle (the `ocr-gpu` extra) with CUDA.
+    """
 
     def __init__(self, device: str = "auto", lang: str = "ch") -> None:
         from paddleocr import PaddleOCR
 
-        dev = resolve_device(device)
+        gpu = resolve_device(device) == "cuda" and importlib.util.find_spec("paddle") is not None
         self.name = "paddleocr"
         self._ocr: Any = PaddleOCR(
             lang=lang,
-            device="gpu" if dev == "cuda" else "cpu",
+            device="gpu" if gpu else "cpu",
+            engine="paddle" if gpu else "onnxruntime",
             use_doc_orientation_classify=False,
             use_doc_unwarping=False,
             use_textline_orientation=False,
         )
-        log.info("ocr_loaded", device=dev)
+        log.info("ocr_loaded", device="cuda" if gpu else "cpu")
 
     def read(self, frames: list[Path]) -> list[list[OcrLine]]:
         out: list[list[OcrLine]] = []

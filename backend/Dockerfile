@@ -2,7 +2,7 @@
 #
 # Targets:
 #   api         FastAPI server; also runs migrations and seeding (no model runtimes)
-#   worker      CPU worker: faster-whisper, PaddleOCR (CPU) and Tesseract
+#   worker      CPU worker: faster-whisper, PaddleOCR (on ONNX Runtime) and Tesseract
 #   worker-gpu  CUDA worker: faster-whisper on CUDA, PaddleOCR GPU build
 #
 # Model weights are not baked in; they download on first use into CLIPZH_MODEL_CACHE_DIR
@@ -139,7 +139,7 @@ COPY app ./app
 RUN --mount=type=cache,target=/root/.cache/uv --mount=type=secret,id=extra_ca \
     UV_PROJECT_ENVIRONMENT=/opt/venv UV_PYTHON=python3.12 UV_PYTHON_DOWNLOADS=never \
     UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
-    with-extra-ca uv sync --frozen --no-dev --no-editable --extra asr --extra ocr \
+    with-extra-ca uv sync --frozen --no-dev --no-editable --extra asr --extra ocr-gpu \
  && PADDLE_VERSION=$(/opt/venv/bin/python -c "import importlib.metadata as m; print(m.version('paddlepaddle'))") \
  && uv pip uninstall --python /opt/venv/bin/python paddlepaddle \
  && with-extra-ca uv pip install --python /opt/venv/bin/python --index-strategy unsafe-best-match \
