@@ -39,6 +39,14 @@ x-backend: &backend
   security_opt: [no-new-privileges:true]
   cap_drop: [ALL]
 
+# CPU-only build of the official Ollama release: megabytes instead of gigabytes.
+x-ollama: &ollama
+  profiles: [ollama]
+  image: ${IMAGE_PREFIX:-clipzh}/ollama:${IMAGE_TAG:-local}
+  build:
+    context: deploy/ollama
+    secrets: [extra_ca]
+
 services:
   postgres:
     image: pgvector/pgvector:0.8.1-pg16@sha256:33198da2828a14c30348d2ccb4750833d5ed9a44c88d840a0e523d7417120337
@@ -75,14 +83,12 @@ services:
     restart: unless-stopped
 
   ollama:
-    profiles: [ollama]
-    image: ollama/ollama:latest@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    <<: *ollama
     volumes: [ollama:/root/.ollama]
     restart: unless-stopped
 
   ollama-pull:
-    profiles: [ollama]
-    image: ollama/ollama:latest@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
+    <<: *ollama
     depends_on: [ollama]
     environment:
       OLLAMA_HOST: http://ollama:11434
