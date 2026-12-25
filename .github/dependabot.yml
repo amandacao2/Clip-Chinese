@@ -9,7 +9,7 @@ updates:
     schedule: { interval: weekly }
     groups: { npm: { patterns: ["*"] } }
   - package-ecosystem: docker
-    directories: [/backend, /frontend]
+    directories: [/backend, /frontend, /deploy/ollama]
     schedule: { interval: weekly }
   - package-ecosystem: github-actions
     directory: /

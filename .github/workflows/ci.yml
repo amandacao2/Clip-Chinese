@@ -217,10 +217,31 @@ jobs:
           name: playwright-report
           path: frontend/playwright-report/
 
+  models:
+    # Real models in the trimmed CPU images, on both architectures (arm64: Apple silicon).
+    needs: [backend]
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v4
+      - name: Build Ollama and worker images
+        run: docker buildx bake --load --allow=fs.read=/dev/null -f compose.yaml ollama worker
+        env:
+          CLIPZH_JWT_SECRET: unused-at-build-time
+          MINIO_ROOT_PASSWORD: unused-at-build-time
+      - name: Image sizes
+        run: docker images
+      - name: Generate, embed, read subtitles and transcribe
+        run: deploy/models-smoke-test.sh
+
   publish:
     # Images for every commit on main, tagged with the commit SHA and `main`.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend, frontend, evals, security, deploy-kind]
+    needs: [backend, frontend, evals, security, deploy-kind, models]
     uses: ./.github/workflows/images.yml
     permissions:
       contents: read

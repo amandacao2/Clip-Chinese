@@ -27,6 +27,10 @@ check: lint typecheck test ## Everything CI runs before images
 
 COMPOSE := docker compose
 COMPOSE_GPU := docker compose -f compose.yaml -f compose.gpu.yaml
+# Removes this project's images that a newer build has replaced. Never touches volumes.
+PRUNE_REPLACED = docker image prune -f --filter "label=com.docker.compose.project=$$($(COMPOSE) config | sed -n 's/^name: //p')"
+# The multi-GB image the CPU stack used before deploy/ollama (still used by `make up-gpu`).
+OFFICIAL_OLLAMA := ollama/ollama@sha256:d7edb5650ebf7affccf385e66c64dd65c73bb4d49b8d56f9d1250f5873ffcc06
 
 .env:
 	./scripts/init-env.sh
@@ -34,7 +38,11 @@ COMPOSE_GPU := docker compose -f compose.yaml -f compose.gpu.yaml
 up: .env ## Build and start the stack (CPU worker) at http://localhost:8080
 	$(COMPOSE) up -d --build --wait api web
 	$(COMPOSE) up -d --build worker
+	@$(PRUNE_REPLACED) >/dev/null
 	@echo "Open $$(grep ^CLIPZH_PUBLIC_URL= .env | cut -d= -f2-) - demo login: $$(grep ^CLIPZH_DEMO_EMAIL= .env | cut -d= -f2) / $$(grep ^CLIPZH_DEMO_PASSWORD= .env | cut -d= -f2)"
+
+use-local-ollama: ## Use the Ollama app installed on this computer instead of one in Docker
+	./scripts/use-local-ollama.sh
 
 up-gpu: .env ## Same, with the CUDA worker (NVIDIA Container Toolkit required)
 	$(COMPOSE_GPU) up -d --build --wait api web
@@ -45,6 +53,12 @@ dev-deps: ## Data stores for local development (localhost ports, dev credentials
 
 down: ## Stop the stack (keeps data volumes)
 	$(COMPOSE) down
+
+clean: .env ## Free disk space: Docker's build cache and replaced images (keeps data and models)
+	docker builder prune
+	@$(PRUNE_REPLACED)
+	@docker image rm $(OFFICIAL_OLLAMA) 2>/dev/null || true
+	@docker system df
 
 logs: ## Follow api and worker logs
 	$(COMPOSE) logs -f api worker
@@ -58,4 +72,4 @@ e2e: ## Playwright end-to-end test against the running stack
 evals: ## Evaluation harness (needs Postgres, espeak-ng, tesseract; see backend/evals)
 	$(BACKEND) uv run python -m evals.run
 
-.PHONY: help install lint typecheck test check up up-gpu dev-deps down logs seed e2e evals
+.PHONY: help install lint typecheck test check up use-local-ollama up-gpu dev-deps down clean logs seed e2e evals
