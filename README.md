@@ -36,7 +36,8 @@ than real translations.</sub>
 
 ## Quick start
 
-Requirements: Docker with Compose v2, `make`, `openssl`, ~12 GB disk for images and models.
+Requirements: Docker with Compose v2, `make`, `openssl`, ~10 GB disk for images and
+models (see [Disk space](#disk-space)).
 
 ```bash
 make up
@@ -59,10 +60,42 @@ CLIPZH_LLM_BASE_URL=https://api.openai.com/v1
 CLIPZH_LLM_MODEL=gpt-4o-mini
 CLIPZH_LLM_API_KEY=sk-...
 CLIPZH_EMBEDDING_PROVIDER=openai
+CLIPZH_EMBEDDING_BASE_URL=https://api.openai.com/v1
 CLIPZH_EMBEDDING_MODEL=text-embedding-3-small
 ```
 
-Other targets: `make down`, `make logs`, `make seed`, `make e2e` (Playwright against the
+### Using the Ollama app on your computer
+
+With Docker Desktop, the app can use an [Ollama](https://ollama.com/download) installed on
+the computer instead of one in Docker. On Apple silicon this is much faster, because
+containers can't use the Mac's GPU. Install and open Ollama, then:
+
+```bash
+make use-local-ollama   # points .env at it and downloads the models
+make up
+```
+
+Ollama has to be running whenever the app is. Models an earlier `make up` downloaded
+inside Docker are no longer used; `docker volume rm clip-chinese_ollama` frees their space
+(the prefix is the name of the folder you cloned into).
+
+### Disk space
+
+| | Approximate size |
+| --- | --- |
+| App, worker and web images | 3.2 GB |
+| Postgres, Redis and MinIO images | 0.9 GB |
+| Ollama in Docker (CPU-only build) | 0.25 GB |
+| Ollama models (`qwen2.5:3b`, `bge-m3`) | 3.1 GB |
+| Speech and subtitle models | 0.5 GB |
+
+`make clean` deletes Docker's build cache (for all projects, after asking) and images that
+newer builds replaced. It keeps your account, clips and downloaded models. To save more:
+
+- `CLIPZH_LLM_MODEL=qwen2.5:1.5b` saves about 0.9 GB; translations get rougher.
+- `CLIPZH_WHISPER_MODEL=base` saves about 0.3 GB; transcripts get less accurate.
+
+Other targets: `make down`, `make clean`, `make logs`, `make seed`, `make e2e` (Playwright against the
 running stack), `make up-gpu`, `make help`.
 
 ## Features
