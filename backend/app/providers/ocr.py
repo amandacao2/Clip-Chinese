@@ -40,23 +40,35 @@ class OcrProvider(Protocol):
 class PaddleOcr:
     """PaddleOCR 3.x Chinese detector + recogniser, loaded once per process.
 
-    Runs on ONNX Runtime on CPUs, and on PaddlePaddle (the `ocr-gpu` extra) with CUDA.
+    Runs on ONNX Runtime on CPUs, and on PaddlePaddle (the `ocr-gpu` extra) with CUDA,
+    where it uses PaddleOCR's default (medium) models.
     """
 
-    def __init__(self, device: str = "auto", lang: str = "ch") -> None:
+    def __init__(
+        self, device: str = "auto", lang: str = "ch", model: str = "small", threads: int = 4
+    ) -> None:
         from paddleocr import PaddleOCR
 
         gpu = resolve_device(device) == "cuda" and importlib.util.find_spec("paddle") is not None
         self.name = "paddleocr"
+        options: dict[str, Any] = (
+            {"lang": lang, "device": "gpu", "engine": "paddle"}
+            if gpu
+            else {
+                "text_detection_model_name": f"PP-OCRv6_{model}_det",
+                "text_recognition_model_name": f"PP-OCRv6_{model}_rec",
+                "device": "cpu",
+                "engine": "onnxruntime",
+                "engine_config": {"intra_op_num_threads": threads},
+            }
+        )
         self._ocr: Any = PaddleOCR(
-            lang=lang,
-            device="gpu" if gpu else "cpu",
-            engine="paddle" if gpu else "onnxruntime",
+            **options,
             use_doc_orientation_classify=False,
             use_doc_unwarping=False,
             use_textline_orientation=False,
         )
-        log.info("ocr_loaded", device="cuda" if gpu else "cpu")
+        log.info("ocr_loaded", device="cuda" if gpu else "cpu", model=None if gpu else model)
 
     def read(self, frames: list[Path]) -> list[list[OcrLine]]:
         out: list[list[OcrLine]] = []

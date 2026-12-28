@@ -21,6 +21,8 @@ curl -fsS localhost:11435/api/embed -d '{"model":"all-minilm","input":["hello"]}
 echo "== Worker: PaddleOCR and faster-whisper on the demo clip"
 docker run --rm -i --entrypoint python clipzh/worker:local - <<'EOF'
 import asyncio
+import subprocess
+import time
 from importlib.resources import files
 from pathlib import Path
 
@@ -33,10 +35,25 @@ tmp = Path("/tmp/clipzh")
 
 
 async def main() -> None:
-    frames = await extract_frames(clip, tmp / "frames", 0.5, 0.4)
-    text = " ".join(line.text for frame in PaddleOcr("cpu").read(frames) for line in frame)
-    print("OCR:", text)
+    # The size of a phone screen recording.
+    big = tmp / "big.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-t", "8", "-i", clip, "-vf", "scale=1290:-2", big], check=True
+    )
+    frames = await extract_frames(big, tmp / "frames", 2.5, 0.4)
+    ocr = PaddleOcr("cpu")
+    started = time.perf_counter()
+    text = " ".join(line.text for frame in ocr.read(frames) for line in frame)
+    per_frame = (time.perf_counter() - started) / len(frames)
+    print(f"OCR: {per_frame:.2f} s per frame over {len(frames)} frames: {text}")
     assert "火锅" in text
+    assert per_frame < 1.5, "OCR is too slow for a laptop"
+    native = await extract_frames(big, tmp / "native", 0.25, 0.4, max_width=4000)
+    ocr = PaddleOcr("cpu", model="medium")
+    started = time.perf_counter()
+    ocr.read(native)
+    per_frame = (time.perf_counter() - started) / len(native)
+    print(f"For comparison, medium at full size: {per_frame:.2f} s per frame")
     await extract_audio(clip, tmp / "a.wav", tmp / "a.m4a")
     print("ASR:", FasterWhisperAsr("tiny", "cpu").transcribe(tmp / "a.wav"))
 

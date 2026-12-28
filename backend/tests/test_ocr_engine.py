@@ -27,3 +27,6 @@ def test_paddleocr_engine(monkeypatch, resolved, paddle_installed, device, engin
     )
     ocr.PaddleOcr("auto")
     assert (seen["device"], seen["engine"]) == (device, engine)
+    if device == "cpu":
+        assert seen["text_detection_model_name"] == "PP-OCRv6_small_det"
+        assert seen["engine_config"] == {"intra_op_num_threads": 4}

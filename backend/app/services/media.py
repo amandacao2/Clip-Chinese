@@ -160,10 +160,15 @@ async def cut_audio(src: Path, out: Path, start_s: float, end_s: float) -> None:
     )
 
 
-async def extract_frames(src: Path, out_dir: Path, fps: float, crop_bottom: float) -> list[Path]:
-    """Sample frames at `fps`, keeping only the bottom `crop_bottom` fraction (subtitle band)."""
+async def extract_frames(
+    src: Path, out_dir: Path, fps: float, crop_bottom: float, max_width: int = 720
+) -> list[Path]:
+    """Sample frames at `fps`, keeping only the bottom `crop_bottom` fraction (subtitle band).
+
+    Frames wider than `max_width` are scaled down: OCR time grows with the pixel count.
+    """
     out_dir.mkdir(parents=True, exist_ok=True)
-    vf = f"fps={fps},crop=iw:ih*{crop_bottom}:0:ih*{1 - crop_bottom}"
+    vf = f"fps={fps},crop=iw:ih*{crop_bottom}:0:ih*{1 - crop_bottom},scale='min({max_width},iw)':-2"
     await _run(
         _bin("ffmpeg"),
         "-nostdin",

@@ -70,6 +70,10 @@ class Settings(BaseSettings):
     whisper_compute_type: str = "auto"
     ocr_provider: Literal["paddle", "tesseract", "none", "fake"] = "paddle"
     tesseract_lang: str = "chi_sim"
+    # PP-OCRv6 size on CPUs. "medium" reads small print better but is many times slower.
+    paddle_ocr_model: Literal["tiny", "small", "medium"] = "small"
+    ocr_threads: int = 4
+    ocr_max_width: int = 720  # wider frames are scaled down; subtitles stay legible
     ocr_fps: float = 2.5
     ocr_band: float = 0.4  # bottom fraction of the frame searched for subtitles
     device: Literal["auto", "cpu", "cuda"] = "auto"

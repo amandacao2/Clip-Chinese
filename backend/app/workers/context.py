@@ -1,5 +1,6 @@
 """Resources a worker process loads once and shares across jobs."""
 
+import asyncio
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -16,3 +17,5 @@ class WorkerContext:
     sessionmaker: async_sessionmaker[AsyncSession]
     storage: ObjectStorage
     providers: dict[str, Any] = field(default_factory=dict)
+    # Speech recognition and OCR each use several cores, so clips take turns at them.
+    inference: asyncio.Lock = field(default_factory=asyncio.Lock)
