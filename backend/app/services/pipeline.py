@@ -236,7 +236,9 @@ async def process_clip(
                 await _set(ctx, clip_id, stage=stage)
                 t0 = time.perf_counter()
                 await fn(ctx, run)
-                JOB_DURATION.labels(stage.value).observe(time.perf_counter() - t0)
+                seconds = time.perf_counter() - t0
+                JOB_DURATION.labels(stage.value).observe(seconds)
+                log.info("stage_done", stage=stage.value, seconds=round(seconds, 1))
                 await _set(ctx, clip_id, progress=done_progress)
     except PermanentJobError as exc:
         JOB_FAILURES.labels(current.value).inc()
