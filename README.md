@@ -36,7 +36,8 @@ than real translations.</sub>
 
 ## Quick start
 
-Requirements: Docker with Compose v2, `make`, `openssl`, ~12 GB disk for images and models.
+Requirements: Docker with Compose v2, `make`, `openssl`, ~8 GB disk for images and
+models (see [Disk space](#disk-space)).
 
 ```bash
 make up
@@ -49,7 +50,7 @@ demo account with one clip. It prints the demo login when it is done; open
 <http://localhost:8080>.
 
 The first run downloads models (Ollama `qwen2.5:3b` and `bge-m3`, faster-whisper
-`small`, PaddleOCR PP-OCRv5), so the demo clip takes a few minutes to finish. To use
+`small`, PaddleOCR), so the demo clip takes a few minutes to finish. To use
 OpenAI instead of Ollama, set in `.env`:
 
 ```bash
@@ -59,10 +60,42 @@ CLIPZH_LLM_BASE_URL=https://api.openai.com/v1
 CLIPZH_LLM_MODEL=gpt-4o-mini
 CLIPZH_LLM_API_KEY=sk-...
 CLIPZH_EMBEDDING_PROVIDER=openai
+CLIPZH_EMBEDDING_BASE_URL=https://api.openai.com/v1
 CLIPZH_EMBEDDING_MODEL=text-embedding-3-small
 ```
 
-Other targets: `make down`, `make logs`, `make seed`, `make e2e` (Playwright against the
+### Using the Ollama app on your computer
+
+With Docker Desktop, the app can use an [Ollama](https://ollama.com/download) installed on
+the computer instead of one in Docker. On Apple silicon this is much faster, because
+containers can't use the Mac's GPU. Install and open Ollama, then:
+
+```bash
+make use-local-ollama   # points .env at it and downloads the models
+make up
+```
+
+Ollama has to be running whenever the app is. Models an earlier `make up` downloaded
+inside Docker are no longer used; `docker volume rm clip-chinese_ollama` frees their space
+(the prefix is the name of the folder you cloned into).
+
+### Disk space
+
+| | Approximate size |
+| --- | --- |
+| App, worker and web images | 2.3 GB |
+| Postgres, Redis and MinIO images | 0.9 GB |
+| Ollama in Docker (CPU-only build) | 0.25 GB |
+| Ollama models (`qwen2.5:3b`, `bge-m3`) | 3.1 GB |
+| Speech and subtitle models | 0.5 GB |
+
+`make clean` deletes Docker's build cache (for all projects, after asking) and images that
+newer builds replaced. It keeps your account, clips and downloaded models. To save more:
+
+- `CLIPZH_LLM_MODEL=qwen2.5:1.5b` saves about 0.9 GB; translations get rougher.
+- `CLIPZH_WHISPER_MODEL=base` saves about 0.3 GB; transcripts get less accurate.
+
+Other targets: `make down`, `make clean`, `make logs`, `make seed`, `make e2e` (Playwright against the
 running stack), `make up-gpu`, `make help`.
 
 ## Features
@@ -165,12 +198,12 @@ Auth (per client IP), upload and explain (per user) endpoints are rate limited i
 
 | | CPU (`make up`) | NVIDIA GPU (`make up-gpu`) |
 | --- | --- | --- |
-| Worker image | `worker`: faster-whisper (CTranslate2), PaddleOCR CPU, Tesseract | `worker-gpu`: CUDA 12.6 + cuDNN, faster-whisper on CUDA, `paddlepaddle-gpu` |
+| Worker image | `worker`: faster-whisper (CTranslate2), PaddleOCR on ONNX Runtime, Tesseract | `worker-gpu`: CUDA 12.6 + cuDNN, faster-whisper on CUDA, `paddlepaddle-gpu` |
 | Default Whisper model | `small` | `large-v3` |
 | Needs | 4+ cores, 8 GB RAM | NVIDIA driver + Container Toolkit |
 
 `CLIPZH_DEVICE=auto` picks CUDA when available. Lighter options: `CLIPZH_OCR_PROVIDER=tesseract`
-(no Paddle download, worse on stylised fonts), `CLIPZH_WHISPER_MODEL=base`, or
+(no OCR model download, worse on stylised fonts), `CLIPZH_WHISPER_MODEL=base`, or
 `CLIPZH_OCR_PROVIDER=none` for audio-only use. Models download on first use into the
 `models` volume (`CLIPZH_MODEL_CACHE_DIR`).
 

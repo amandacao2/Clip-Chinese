@@ -6,7 +6,7 @@ FROM ${NODE_IMAGE} AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 # Optional BuildKit secret `extra_ca` for builds behind a TLS-intercepting proxy.
-RUN --mount=type=cache,target=/root/.npm --mount=type=secret,id=extra_ca \
+RUN --mount=type=tmpfs,target=/root/.npm --mount=type=secret,id=extra_ca \
     if [ -s /run/secrets/extra_ca ]; then export NODE_EXTRA_CA_CERTS=/run/secrets/extra_ca; fi; \
     npm ci --no-audit --no-fund
 COPY . .
