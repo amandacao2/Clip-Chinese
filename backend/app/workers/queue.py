@@ -3,7 +3,7 @@
 import uuid
 
 from arq.connections import ArqRedis
-from arq.constants import result_key_prefix
+from arq.constants import in_progress_key_prefix, job_key_prefix, result_key_prefix
 
 QUEUE_NAME = "arq:queue"
 PROCESS_CLIP = "process_clip"
@@ -31,6 +31,12 @@ async def requeue_clip(redis: ArqRedis, clip_id: uuid.UUID, attempt: int) -> boo
     key = clip_job_key(clip_id, attempt)
     await redis.delete(result_key_prefix + key)
     return await redis.enqueue_job(PROCESS_CLIP, str(clip_id), key, _job_id=key) is not None
+
+
+async def has_live_job(redis: ArqRedis, clip_id: uuid.UUID, attempt: int) -> bool:
+    """Whether the clip's job is waiting, running or due for a retry."""
+    key = clip_job_key(clip_id, attempt)
+    return bool(await redis.exists(job_key_prefix + key, in_progress_key_prefix + key))
 
 
 async def queue_depth(redis: ArqRedis) -> int:

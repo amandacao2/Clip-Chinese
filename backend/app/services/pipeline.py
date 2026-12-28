@@ -20,7 +20,7 @@ from app.core.logging import get_logger
 from app.core.metrics import JOB_DURATION, JOB_FAILURES, JOBS_COMPLETED
 from app.models import Clip, ClipStage, ClipStatus, Job, Segment
 from app.providers.asr import AsrProvider, AsrSegment
-from app.providers.ocr import OcrProvider
+from app.providers.ocr import OcrLine, OcrProvider
 from app.services.media import MediaError, extract_audio, extract_frames
 from app.services.merge import merge
 from app.services.nlp import analyze_segments, get_segmenter
@@ -29,6 +29,7 @@ from app.services.transcript import SegmentDraft, replace_segments
 from app.workers.context import WorkerContext
 
 log = get_logger(__name__)
+OCR_BATCH = 8  # frames
 
 
 class PermanentJobError(Exception):
@@ -71,7 +72,8 @@ async def stage_transcribe(ctx: WorkerContext, run: JobRun) -> None:
     assert run.wav is not None, "extract_audio must run first"
     asr: AsrProvider = ctx.providers["asr"]
     # Model inference is blocking; keep the event loop (and heartbeats) responsive.
-    segments = await asyncio.to_thread(asr.transcribe, run.wav)
+    async with ctx.inference:
+        segments = await asyncio.to_thread(asr.transcribe, run.wav)
     run.artifacts["asr"] = segments
     log.info("asr_done", segments=len(segments), provider=asr.name)
 
@@ -84,13 +86,23 @@ async def stage_ocr(ctx: WorkerContext, run: JobRun) -> None:
     fps = ctx.settings.ocr_fps
     try:
         frames = await extract_frames(
-            run.source, run.workdir / "frames", fps, ctx.settings.ocr_band
+            run.source,
+            run.workdir / "frames",
+            fps,
+            ctx.settings.ocr_band,
+            ctx.settings.ocr_max_width,
         )
     except MediaError as exc:
         log.warning("frame_extraction_failed", error=str(exc))
         run.artifacts["ocr"] = []
         return
-    lines = await asyncio.to_thread(ocr.read, frames)
+    # A running thread can't be cancelled, so read in short batches: a job that times out or
+    # a worker that stops leaves at most one batch running, and progress keeps moving.
+    lines: list[list[OcrLine]] = []
+    for i in range(0, len(frames), OCR_BATCH):
+        async with ctx.inference:
+            lines += await asyncio.to_thread(ocr.read, frames[i : i + OCR_BATCH])
+        await _set(ctx, run.clip_id, progress=0.45 + 0.15 * len(lines) / len(frames))
     segments = track(lines, fps, run.duration_ms)
     run.artifacts["ocr"] = segments
     log.info("ocr_done", frames=len(frames), segments=len(segments), provider=ocr.name)

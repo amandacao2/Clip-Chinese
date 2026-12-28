@@ -6,7 +6,7 @@ from typing import Any, ClassVar
 
 import structlog
 from arq import Retry
-from arq.connections import RedisSettings
+from arq.connections import ArqRedis, RedisSettings
 from arq.cron import cron
 from prometheus_client import start_http_server
 from sqlalchemy import select
@@ -15,11 +15,11 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
 from app.core.metrics import QUEUE_DEPTH
 from app.db.session import make_engine, make_sessionmaker
-from app.models import Clip, ClipStatus
+from app.models import Clip, ClipStage, ClipStatus, Job
 from app.providers.storage import ObjectStorage
 from app.services import pipeline
 from app.workers.context import WorkerContext
-from app.workers.queue import queue_depth, requeue_clip
+from app.workers.queue import clip_job_key, has_live_job, queue_depth, requeue_clip
 
 log = get_logger(__name__)
 settings = get_settings()
@@ -84,6 +84,42 @@ async def reconcile(ctx: dict[str, Any]) -> None:
     for clip_id, attempts in rows:
         if await requeue_clip(ctx["redis"], clip_id, attempts):
             log.info("clip_requeued", clip_id=str(clip_id))
+    await _recover_interrupted(wctx, ctx["redis"])
+
+
+async def _recover_interrupted(wctx: WorkerContext, redis: ArqRedis) -> None:
+    """Restart clips marked `processing` that no job is working on any more.
+
+    That happens when a job hits the time limit or its worker is killed. After
+    `job_max_tries` attempts the clip is failed, so the user can see it and retry.
+    """
+    cutoff = datetime.now(UTC) - timedelta(minutes=1)
+    stale = (Clip.status == ClipStatus.processing, Clip.updated_at < cutoff)
+    async with wctx.sessionmaker() as s:
+        rows = (await s.execute(select(Clip.id, Clip.attempts).where(*stale))).all()
+    for clip_id, attempts in rows:
+        if await has_live_job(redis, clip_id, attempts):
+            continue
+        async with wctx.sessionmaker() as s:
+            # Checked again under a lock: the job may have finished in the meantime.
+            clip = (
+                await s.execute(select(Clip).where(Clip.id == clip_id, *stale).with_for_update())
+            ).scalar_one_or_none()
+            if clip is None or clip.attempts != attempts:
+                continue
+            if attempts >= wctx.settings.job_max_tries:
+                clip.status, clip.stage = ClipStatus.failed, ClipStage.failed
+                clip.error = "Processing was interrupted or took too long"
+                await s.commit()
+                log.warning("clip_abandoned", clip_id=str(clip_id), attempts=attempts)
+                continue
+            clip.attempts = attempts + 1
+            clip.status, clip.stage, clip.progress = ClipStatus.queued, ClipStage.queued, 0.0
+            key = clip_job_key(clip_id, clip.attempts)
+            s.add(Job(clip_id=clip_id, kind="process", idempotency_key=key))
+            await s.commit()
+        await requeue_clip(redis, clip_id, attempts + 1)
+        log.info("clip_restarted", clip_id=str(clip_id), attempt=attempts + 1)
 
 
 async def reanalyze_segment(ctx: dict[str, Any], segment_id: str) -> str:

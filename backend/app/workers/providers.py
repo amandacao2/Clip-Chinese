@@ -33,7 +33,7 @@ def build_ocr(settings: Settings) -> OcrProvider:
         return NoOcr()
     if settings.ocr_provider == "tesseract":
         return TesseractOcr(settings.tesseract_lang)
-    return PaddleOcr(settings.device)
+    return PaddleOcr(settings.device, model=settings.paddle_ocr_model, threads=settings.ocr_threads)
 
 
 def build_llm(settings: Settings) -> LlmProvider:

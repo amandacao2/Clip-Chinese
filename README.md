@@ -234,6 +234,8 @@ app refuses to start with the development JWT secret or wildcard CORS.
 | `CLIPZH_ASR_PROVIDER` | `faster_whisper` | or `fake` (tests) |
 | `CLIPZH_WHISPER_MODEL`, `_WHISPER_COMPUTE_TYPE` | `small`, `auto` | any faster-whisper model |
 | `CLIPZH_OCR_PROVIDER` | `paddle` | `paddle`, `tesseract`, `none`, `fake` |
+| `CLIPZH_PADDLE_OCR_MODEL`, `CLIPZH_OCR_THREADS` | `small`, `4` | PP-OCRv6 size on CPUs (`tiny`, `small`, `medium`; `medium` is many times slower), cores used |
+| `CLIPZH_OCR_MAX_WIDTH` | `720` | wider frames are scaled down before OCR |
 | `CLIPZH_OCR_FPS`, `CLIPZH_OCR_BAND` | `2.5`, `0.4` | frame sampling rate, bottom share of the frame read |
 | `CLIPZH_DEVICE` | `auto` | `auto`, `cpu`, `cuda` |
 | `CLIPZH_MODEL_CACHE_DIR` | unset | where model weights are cached |
