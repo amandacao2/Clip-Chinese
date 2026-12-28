@@ -19,7 +19,7 @@ from app.models import Clip, ClipStatus
 from app.providers.storage import ObjectStorage
 from app.services import pipeline
 from app.workers.context import WorkerContext
-from app.workers.queue import enqueue_clip, queue_depth
+from app.workers.queue import queue_depth, requeue_clip
 
 log = get_logger(__name__)
 settings = get_settings()
@@ -69,7 +69,7 @@ async def process_clip(ctx: dict[str, Any], clip_id: str, job_key: str) -> str:
 
 
 async def reconcile(ctx: dict[str, Any]) -> None:
-    """Re-enqueue clips stuck in `queued` (e.g. enqueue failed after commit) and report depth."""
+    """Re-enqueue clips stuck in `queued` (enqueue failed, or the job expired) and report depth."""
     wctx = _wctx(ctx)
     QUEUE_DEPTH.set(await queue_depth(ctx["redis"]))
     cutoff = datetime.now(UTC) - timedelta(minutes=10)
@@ -82,8 +82,8 @@ async def reconcile(ctx: dict[str, Any]) -> None:
             )
         ).all()
     for clip_id, attempts in rows:
-        await enqueue_clip(ctx["redis"], clip_id, attempts)
-        log.info("clip_requeued", clip_id=str(clip_id))
+        if await requeue_clip(ctx["redis"], clip_id, attempts):
+            log.info("clip_requeued", clip_id=str(clip_id))
 
 
 async def reanalyze_segment(ctx: dict[str, Any], segment_id: str) -> str:

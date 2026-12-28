@@ -3,6 +3,7 @@
 import uuid
 
 from arq.connections import ArqRedis
+from arq.constants import result_key_prefix
 
 QUEUE_NAME = "arq:queue"
 PROCESS_CLIP = "process_clip"
@@ -18,6 +19,18 @@ async def enqueue_clip(redis: ArqRedis, clip_id: uuid.UUID, attempt: int) -> str
     key = clip_job_key(clip_id, attempt)
     await redis.enqueue_job(PROCESS_CLIP, str(clip_id), key, _job_id=key)
     return key
+
+
+async def requeue_clip(redis: ArqRedis, clip_id: uuid.UUID, attempt: int) -> bool:
+    """Enqueue a clip still marked `queued`; False if its job is already waiting.
+
+    arq drops a job that waited over a day ("job expired") but keeps that outcome for
+    `keep_result` seconds, and ignores new jobs with the same id until then. The clip never
+    ran, so the outcome is cleared first.
+    """
+    key = clip_job_key(clip_id, attempt)
+    await redis.delete(result_key_prefix + key)
+    return await redis.enqueue_job(PROCESS_CLIP, str(clip_id), key, _job_id=key) is not None
 
 
 async def queue_depth(redis: ArqRedis) -> int:
