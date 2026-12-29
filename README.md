@@ -16,6 +16,8 @@ platform. Input is always a file you upload.
 | ![Clip page](docs/images/clip.png) | ![Review](docs/images/review.png) |
 | **Library and live processing status** | **All cards, with Anki/CSV export** |
 | ![Library](docs/images/library.png) | ![Cards](docs/images/cards.png) |
+| **New words as flashcards** | **The back, with pinyin and translation** |
+| ![New word](docs/images/vocab.png) | ![New word, flipped](docs/images/vocab-back.png) |
 
 <sub>Screenshots come from the offline test configuration (`fake` ASR and LLM providers,
 Tesseract OCR), so the English lines are the fake provider's `[EN] …` placeholder rather
@@ -127,12 +129,14 @@ cached per (user, sentence hash, model).
 
 **Study.** Clicking a word shows its pinyin and translation, and adds a card (the
 sentence with the word highlighted, the translation and an MP3 snippet cut from the clip
-with 300 ms padding) or marks the word as known or ignored. You mark known words
-yourself, from the transcript or the clip's list of new words. Words are coloured by
-state (new, learning, known). Reviews use FSRS (`py-fsrs`), with interval previews on
-each button, Space to reveal and 1–4 to grade; every card is listed below the review.
-"Copy transcript" copies a clip's plain Chinese text, one line per sentence. Exports:
-Anki `.apkg` (genanki, with audio, stable note IDs so re-imports update) and CSV.
+with 300 ms padding) or marks the word as ignored. The Vocabulary page deals every new
+word from your clips as a flashcard: click or press Space to flip it, → when you know
+it, ← when you don't. Missed words get a star and are shuffled back in; the star goes
+away when you get the word right, or when you click it. Words are coloured by state
+(new, learning, known). Reviews use FSRS (`py-fsrs`), with interval previews on each
+button, Space to reveal and 1–4 to grade; every card is listed below the review. "Copy
+transcript" copies a clip's plain Chinese text, one line per sentence. Exports: Anki
+`.apkg` (genanki, with audio, stable note IDs so re-imports update) and CSV.
 
 **Accounts.** Email and password (argon2id), short-lived JWT access tokens and rotating
 refresh tokens in an httpOnly, SameSite=strict cookie. Every query is scoped to the user.
@@ -189,7 +193,7 @@ request ID, cursor pagination, OpenAPI at `/api/v1/docs`):
 | Transcript | `GET /clips/{id}/transcript`, `GET /clips/{id}/analysis`, `PATCH /segments/{id}` |
 | Grammar | `POST /sentences/{id}/explain` |
 | Cards, reviews | `POST/GET /cards`, `DELETE /cards/{id}`, `GET /reviews/due`, `POST /reviews/{card_id}` |
-| Word states | `PATCH /vocab/{word}` (words from your clips only) |
+| Word states | `GET /vocab/new`, `PATCH /vocab/{word}` (words from your clips only) |
 | Export | `GET /export/anki`, `GET /export/csv` |
 | Ops | `GET /healthz`, `/readyz`, `/metrics` (Prometheus), `GET /api/v1/internal/queue` (cluster-only) |
 

@@ -9,6 +9,7 @@ import { AuthPage } from "@/pages/AuthPage";
 import { ClipPage } from "@/pages/ClipPage";
 import { LibraryPage } from "@/pages/LibraryPage";
 import { ReviewPage } from "@/pages/ReviewPage";
+import { VocabPage } from "@/pages/VocabPage";
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const { ready, authenticated } = useAuth();
@@ -30,6 +31,7 @@ export function AppRoutes() {
       >
         <Route index element={<LibraryPage />} />
         <Route path="clips/:id" element={<ClipPage />} />
+        <Route path="vocab" element={<VocabPage />} />
         <Route path="review" element={<ReviewPage />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />

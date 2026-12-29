@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
+    Boolean,
     DateTime,
     Enum,
     ForeignKey,
@@ -84,3 +85,4 @@ class Vocab(Timestamps, Base):
     )
     word: Mapped[str] = mapped_column(String(64), primary_key=True)
     state: Mapped[VocabState] = mapped_column(Enum(VocabState, name="vocab_state"))
+    starred: Mapped[bool] = mapped_column(Boolean, default=False, server_default="false")

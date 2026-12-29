@@ -11,6 +11,7 @@ import type {
   ClipAnalysis,
   ClipDetail,
   Clip,
+  NewWord,
   Page,
   Transcript,
   User,
@@ -24,6 +25,7 @@ export const keys = {
   analysis: (id: string) => ["clips", id, "analysis"] as const,
   due: ["reviews", "due"] as const,
   cards: ["cards"] as const,
+  newWords: ["vocab", "new"] as const,
 };
 
 const ACTIVE = new Set(["queued", "processing"]);
@@ -159,11 +161,23 @@ export function useReview() {
   });
 }
 
+/** Always loaded fresh, and never reloaded while the deck is on screen. */
+export function useNewWords() {
+  return useQuery({
+    queryKey: keys.newWords,
+    queryFn: () => api.get<NewWord[]>("/vocab/new"),
+    gcTime: 0,
+    staleTime: Infinity,
+  });
+}
+
 export function useSetVocab() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ word, state }: { word: string; state: VocabState }) =>
-      api.patch<VocabEntry>(`/vocab/${encodeURIComponent(word)}`, { state }),
+    // One at a time, so that quick answers about the same word are saved in order.
+    scope: { id: "vocab" },
+    mutationFn: ({ word, ...change }: { word: string; state?: VocabState; starred?: boolean }) =>
+      api.patch<VocabEntry>(`/vocab/${encodeURIComponent(word)}`, change),
     // A word's state colours it in every transcript, so refresh all clip data.
     onSuccess: () => qc.invalidateQueries({ queryKey: keys.clips }),
   });

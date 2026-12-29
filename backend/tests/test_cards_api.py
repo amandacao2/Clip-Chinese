@@ -214,6 +214,57 @@ async def test_mark_words_known_by_hand(
         assert list((await s.execute(select(Vocab.word))).scalars()) == ["天气"]
 
 
+async def test_new_words_deck_and_stars(
+    client: AsyncClient, wctx: WorkerContext, media_dir: Path
+) -> None:
+    h = await register(client)
+    wctx.providers["asr"] = FakeAsr(["我爱火锅。", "火锅和OK。"])
+    await setup_clip(client, wctx, media_dir, h)
+
+    async def deck() -> dict[str, dict]:
+        items = (await client.get("/api/v1/vocab/new", headers=h)).json()
+        assert len({w["word"] for w in items}) == len(items)
+        return {w["word"]: w for w in items}
+
+    async def patch(word: str, body: dict) -> dict:
+        r = await client.patch(f"/api/v1/vocab/{word}", headers=h, json=body)
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    words = await deck()
+    assert next(iter(words)) == "火锅"  # the most frequent word comes first
+    assert words["火锅"] == {
+        "word": "火锅",
+        "pinyin": "huǒ guō",
+        "definition": "hotpot",
+        "state": "unknown",
+        "starred": False,
+    }
+    assert "。" not in words
+    assert "OK" not in words
+
+    # A star survives in the deck, and goes away with "known".
+    assert (await patch("火锅", {"starred": True}))["state"] == "unknown"
+    assert (await deck())["火锅"]["starred"] is True
+    assert (await patch("火锅", {"state": "known"}))["starred"] is False
+    assert "火锅" not in await deck()
+    await patch("火锅", {"state": "unknown", "starred": True})
+    assert (await deck())["火锅"]["starred"] is True
+    await patch("火锅", {"starred": False})
+    assert (await deck())["火锅"]["starred"] is False
+
+    # Starring a word being learned doesn't change its state; ignored words leave the deck.
+    await patch("我", {"state": "learning"})
+    assert (await patch("我", {"starred": True}))["state"] == "learning"
+    await patch("爱", {"state": "ignored"})
+    assert "我" in await deck()
+    assert "爱" not in await deck()
+
+    assert (await client.patch("/api/v1/vocab/我", headers=h, json={})).status_code == 422
+    other = await register(client, "b@example.com")
+    assert (await client.get("/api/v1/vocab/new", headers=other)).json() == []
+
+
 async def test_export_csv_and_anki(
     client: AsyncClient, wctx: WorkerContext, media_dir: Path, app_state: AppState
 ) -> None:

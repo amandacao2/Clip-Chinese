@@ -18,6 +18,7 @@ from app.schemas.transcript import (
     WordStat,
 )
 from app.services.nlp import Segmenter
+from app.services.textnorm import CJK_RE
 
 
 class TranscriptReader:
@@ -82,7 +83,8 @@ class TranscriptReader:
     ) -> ClipAnalysis:
         await self._clip(user, clip_id)
         segments = await self._segments(clip_id)
-        tokens = [t for s in segments for t in s.tokens if t.is_word]
+        # Numbers and Latin words aren't vocabulary to learn.
+        tokens = [t for s in segments for t in s.tokens if t.is_word and CJK_RE.search(t.word)]
         counts = Counter(t.word for t in tokens)
         by_word = {t.word: t for t in tokens}
         states = await self.vocab.states(user.id, set(counts))

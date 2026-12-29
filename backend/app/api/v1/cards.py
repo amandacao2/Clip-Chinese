@@ -13,6 +13,7 @@ from app.schemas.cards import (
     CardCreate,
     CardOut,
     DueOut,
+    NewWord,
     ReviewIn,
     ReviewOut,
     VocabOut,
@@ -74,11 +75,16 @@ async def review_card(
     return ReviewOut(card=svc.out(res.card), rating=res.rating, next_due=res.card.due)
 
 
+@router.get("/vocab/new", response_model=list[NewWord], tags=["vocab"])
+async def new_words(user: CurrentUser, session: SessionDep) -> list[NewWord]:
+    return await VocabService(session).new_words(user)
+
+
 @router.patch("/vocab/{word}", response_model=VocabOut, tags=["vocab"])
 async def set_vocab(
     word: str, body: VocabPatch, user: CurrentUser, session: SessionDep
 ) -> VocabOut:
-    return await VocabService(session).set(user, word, body.state)
+    return await VocabService(session).set(user, word, body)
 
 
 @router.get("/export/csv", tags=["export"], response_class=StreamingResponse)

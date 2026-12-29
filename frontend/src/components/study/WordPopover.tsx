@@ -33,7 +33,6 @@ export function WordPopover({ segment, token, onClose }: Props) {
   const mark = (state: VocabState) => {
     setVocab.mutate({ word: token.word, state }, { onSuccess: onClose });
   };
-  const known = token.vocab_state === "known";
   const error = createCard.error ?? setVocab.error;
 
   return (
@@ -63,22 +62,13 @@ export function WordPopover({ segment, token, onClose }: Props) {
         <button
           type="button"
           onClick={() => {
-            mark(known ? "unknown" : "known");
-          }}
-          className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-50"
-        >
-          {known ? "Mark as not known" : "Mark as known"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
             mark("ignored");
           }}
           className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-50"
         >
           Ignore
         </button>
-        {token.vocab_state !== "unknown" && !known && (
+        {token.vocab_state !== "unknown" && token.vocab_state !== "learning" && (
           <button
             type="button"
             onClick={() => {
@@ -86,7 +76,7 @@ export function WordPopover({ segment, token, onClose }: Props) {
             }}
             className="rounded-md px-3 py-1 text-slate-500 hover:bg-slate-100"
           >
-            Reset
+            Back to new words
           </button>
         )}
       </div>

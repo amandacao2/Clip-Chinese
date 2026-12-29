@@ -153,9 +153,19 @@ export interface DueResponse {
   cards: DueCard[];
 }
 
+/** A word from the user's clips that they haven't marked as known. */
+export interface NewWord {
+  word: string;
+  pinyin: string;
+  definition: string;
+  state: VocabState;
+  starred: boolean;
+}
+
 export interface VocabEntry {
   word: string;
   state: VocabState;
+  starred: boolean;
   updated_at: string;
 }
 

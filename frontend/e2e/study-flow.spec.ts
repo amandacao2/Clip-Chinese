@@ -4,7 +4,9 @@ import { expect, test } from "@playwright/test";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 
-test("upload a clip, make a card from the transcript and review it", async ({ page }) => {
+test("upload a clip, make a card from the transcript and review it", async ({ page, context }) => {
+  // Headless Chromium has no permission UI and refuses clipboard writes by default.
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   const email = `e2e-${Date.now().toString(36)}@example.com`;
 
   await page.goto("/register");
@@ -28,17 +30,24 @@ test("upload a clip, make a card from the transcript and review it", async ({ pa
   await expect(popover.getByRole("button", { name: "Card added" })).toBeVisible();
   await page.keyboard.press("Escape");
 
-  // Mark another word as known by hand.
-  const next = segments.first().locator('[data-testid="token"][data-state="unknown"]').first();
-  const known = (await next.textContent()) ?? "";
-  await next.click();
-  await page.getByRole("button", { name: "Mark as known", exact: true }).click();
-  await expect(
-    segments.first().locator('[data-state="known"]').filter({ hasText: known }).first(),
-  ).toBeVisible();
-
   await page.getByRole("button", { name: "Copy transcript" }).click();
   await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+  const copied = await page.evaluate<string>("navigator.clipboard.readText()");
+  expect(copied.split("\n")).toHaveLength(await segments.count());
+
+  // Go through the new words: miss one, then know one.
+  await page.getByRole("link", { name: "Vocabulary" }).click();
+  const flashcard = page.getByTestId("flashcard");
+  const progress = page.getByTestId("deck-progress");
+  await expect(progress).toContainText("0 known");
+  const left = parseInt((await progress.textContent()) ?? "");
+  await flashcard.click();
+  await expect(flashcard).toHaveAttribute("data-flipped", "true");
+  await page.keyboard.press("ArrowLeft");
+  await expect(flashcard).toHaveAttribute("data-flipped", "false");
+  await expect(progress).toHaveText(`${String(left)} left · 0 known`);
+  await page.keyboard.press("ArrowRight");
+  await expect(progress).toHaveText(`${String(left - 1)} left · 1 known`);
 
   await page.getByRole("link", { name: /^Review/ }).click();
   const card = page.getByTestId("review-card");

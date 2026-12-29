@@ -61,11 +61,27 @@ class ReviewOut(BaseModel):
     next_due: datetime
 
 
+class NewWord(BaseModel):
+    word: str
+    pinyin: str
+    definition: str
+    state: VocabState
+    starred: bool
+
+
 class VocabOut(BaseModel):
     word: str
     state: VocabState
+    starred: bool
     updated_at: datetime
 
 
 class VocabPatch(BaseModel):
-    state: VocabState
+    state: VocabState | None = None
+    starred: bool | None = None
+
+    @model_validator(mode="after")
+    def _not_empty(self) -> "VocabPatch":
+        if self.state is None and self.starred is None:
+            raise ValueError("Pass state, starred or both")
+        return self

@@ -1,4 +1,4 @@
-import type { DueCard, Segment, Token } from "@/api/types";
+import type { DueCard, NewWord, Segment, Token } from "@/api/types";
 
 export function token(over: Partial<Token> = {}): Token {
   return {
@@ -36,6 +36,17 @@ export function segment(over: Partial<Segment> = {}): Segment {
       token({ idx: 1, char_start: 1 }),
       token({ idx: 2, word: "。", pinyin: "", is_word: false }),
     ],
+    ...over,
+  };
+}
+
+export function newWord(over: Partial<NewWord> = {}): NewWord {
+  return {
+    word: "火锅",
+    pinyin: "huǒ guō",
+    definition: "hotpot",
+    state: "unknown",
+    starred: false,
     ...over,
   };
 }
