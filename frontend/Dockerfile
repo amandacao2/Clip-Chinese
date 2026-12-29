@@ -15,7 +15,7 @@ RUN npm run build
 # Static files + reverse proxy to the API. Runs as the image's non-root nginx user (101).
 FROM ${NGINX_IMAGE} AS web
 ENV API_UPSTREAM=http://api:8000 \
-    MAX_UPLOAD_SIZE=210m
+    MAX_UPLOAD_SIZE=410m
 COPY nginx/default.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/dist /usr/share/nginx/html
 EXPOSE 8080

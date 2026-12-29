@@ -9,15 +9,17 @@ and flashcards that play the original audio, scheduled with FSRS and exportable 
 The app never scrapes or downloads from Instagram, Douyin, Bilibili or any other
 platform. Input is always a file you upload.
 
-![Upload, study the transcript, make cards and review them](docs/images/flow.gif)
+![Upload a clip, study the transcript, make cards and review them](docs/images/flow.gif)
 
 | Transcript with pinyin, word popover, explanation and clip stats | Review with keyboard shortcuts |
 | --- | --- |
 | ![Clip page](docs/images/clip.png) | ![Review](docs/images/review.png) |
-| **Library and live processing status** | **All cards, with Anki/CSV export** |
-| ![Library](docs/images/library.png) | ![Cards](docs/images/cards.png) |
+| **Upload, with a name and an icon** | **Library and live processing status** |
+| ![Upload](docs/images/upload.png) | ![Library](docs/images/library.png) |
 | **New words as flashcards** | **The back, with pinyin and translation** |
 | ![New word](docs/images/vocab.png) | ![New word, flipped](docs/images/vocab-back.png) |
+| **All cards, with Anki/CSV export** | |
+| ![Cards](docs/images/cards.png) | |
 
 <sub>Screenshots come from the offline test configuration (`fake` ASR and LLM providers,
 Tesseract OCR), so the English lines are the fake provider's `[EN] …` placeholder rather
@@ -102,6 +104,12 @@ running stack), `make up-gpu`, `make help`.
 
 ## Features
 
+**Upload.** Drop or choose a file, give it a name and an emoji as its icon, and upload it.
+A file over 200 MB or 5 minutes (up to 400 MB and 10 minutes) is split in half into two
+clips, each processed on its own. The streams are copied, not re-encoded, so splitting
+takes seconds; the cut is at the video keyframe nearest to the middle. Your clips and their
+progress are on the Library page.
+
 **Transcription.** Audio goes through faster-whisper (Mandarin, beam search, VAD). If
 the clip has video, frames from the bottom 40% are sampled at 2.5 fps and read with
 PaddleOCR; captions are tracked across frames (fuzzy matching tolerates flicker and
@@ -162,8 +170,8 @@ flowchart LR
 ```
 
 Upload flow: the API spools the upload to disk, checks size, magic bytes and duration
-with ffprobe, stores it in object storage, records the clip and a job, and enqueues it
-(`202 Accepted`). The worker runs the stages `extract_audio → transcribe → ocr → merge →
+with ffprobe, splits it in two if it is over the limits of one clip, stores it in object
+storage, records the clip and a job (for each half), and enqueues it (`202 Accepted`). The worker runs the stages `extract_audio → transcribe → ocr → merge →
 analyze`, updating the job's stage and progress, which the web app polls. Jobs are
 idempotent (keyed by clip and attempt, segments replaced in one transaction), retried
 with backoff, time-limited, and a reconcile cron re-enqueues jobs orphaned by a crash.
@@ -234,7 +242,7 @@ app refuses to start with the development JWT secret or wildcard CORS.
 | `CLIPZH_CORS_ORIGINS` | `http://localhost:5173` | comma-separated origins (compose sets the public URL) |
 | `CLIPZH_COOKIE_SECURE` | `false` | set `true` behind HTTPS |
 | `CLIPZH_RATE_LIMIT_AUTH` / `_UPLOAD` / `_EXPLAIN` | `10/60`, `20/3600`, `30/60` | requests / seconds |
-| `CLIPZH_MAX_UPLOAD_BYTES` / `CLIPZH_MAX_DURATION_S` | 200 MB / `300` | upload limits |
+| `CLIPZH_MAX_UPLOAD_BYTES` / `CLIPZH_MAX_DURATION_S` | 200 MB / `300` | limits of one clip; uploads up to twice that are split into two (raise `MAX_UPLOAD_SIZE` on the web container too) |
 | `CLIPZH_JOB_TIMEOUT_S`, `_JOB_MAX_TRIES`, `_WORKER_CONCURRENCY` | `1800`, `3`, `2` | worker behaviour |
 | `CLIPZH_ASR_PROVIDER` | `faster_whisper` | or `fake` (tests) |
 | `CLIPZH_WHISPER_MODEL`, `_WHISPER_COMPUTE_TYPE` | `small`, `auto` | any faster-whisper model |
@@ -354,7 +362,8 @@ what brings the final transcript close to the OCR figure.
 - ASR is Mandarin-only; dialects and heavy code-switching transcribe poorly.
 - Translation and explanation quality depend on the configured LLM; small local models
   are noticeably weaker than hosted ones.
-- Clips are capped at 5 minutes and 200 MB (configurable). There is no per-user storage
+- Uploads are capped at 10 minutes and 400 MB (configurable), and a split can fall in the
+  middle of a sentence. There is no per-user storage
   quota or email verification/password reset flow.
 - The CUDA worker image is built in CI but has not been exercised on GPU hardware as part
   of CI.

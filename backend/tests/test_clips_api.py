@@ -1,16 +1,27 @@
+import os
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
 
+from app.core.config import Settings
 from app.core.state import AppState
+from app.main import create_app
+from app.services.clips import remove_stale_uploads
 from app.workers.queue import queue_depth
-from httpx import AsyncClient
+from asgi_lifespan import LifespanManager
+from httpx import ASGITransport, AsyncClient
 
 from tests.helpers import register
 
 
 async def _upload(
-    client: AsyncClient, headers: dict[str, str], path: Path, title: str | None = None
+    client: AsyncClient,
+    headers: dict[str, str],
+    path: Path,
+    title: str | None = None,
+    emoji: str | None = None,
 ):
-    data = {"title": title} if title else {}
+    data = {k: v for k, v in {"title": title, "emoji": emoji}.items() if v}
     with path.open("rb") as f:
         return await client.post(
             "/api/v1/clips", headers=headers, files={"file": (path.name, f)}, data=data
@@ -54,31 +65,86 @@ async def test_upload_rejects_no_audio(client: AsyncClient, media_dir: Path) -> 
     assert "no audio" in resp.json()["detail"]
 
 
-async def test_upload_limits(settings, app_state, media_dir: Path) -> None:
-    from app.main import create_app
-    from asgi_lifespan import LifespanManager
-    from httpx import ASGITransport
+@asynccontextmanager
+async def _client_with(settings: Settings, **limits: float) -> AsyncIterator[AsyncClient]:
+    app = create_app(settings.model_copy(update=limits))
+    async with (
+        LifespanManager(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c,
+    ):
+        yield c
 
-    app = create_app(settings.model_copy(update={"max_upload_bytes": 20_000, "max_duration_s": 5}))
-    async with (
-        LifespanManager(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c,
-    ):
+
+async def test_upload_limits(settings: Settings, app_state: AppState, media_dir: Path) -> None:
+    # The hard limits are twice those of one clip: up to there an upload is split.
+    async with _client_with(settings, max_upload_bytes=20_000) as c:
         h = await register(c)
-        too_big = await _upload(c, h, media_dir / "clip.mp4")
+        too_big = await _upload(c, h, media_dir / "long.wav")
         assert too_big.status_code == 413
-        too_long = await _upload(c, h, media_dir / "long.wav")
-        # long.wav is 8 s and ~256 KB: whichever limit trips first, it must be rejected.
-        assert too_long.status_code in {413, 422}
-    app = create_app(settings.model_copy(update={"max_duration_s": 5}))
-    async with (
-        LifespanManager(app),
-        AsyncClient(transport=ASGITransport(app=app), base_url="http://t") as c,
-    ):
+    async with _client_with(settings, max_duration_s=3) as c:
         h = await register(c, "long@example.com")
-        resp = await _upload(c, h, media_dir / "long.wav")
-        assert resp.status_code == 422
-        assert "limited to" in resp.json()["detail"]
+        too_long = await _upload(c, h, media_dir / "long.wav")
+        assert too_long.status_code == 422
+        assert "limited to" in too_long.json()["detail"]
+    assert await queue_depth(app_state.redis) == 0
+
+
+async def test_big_upload_becomes_two_clips(
+    settings: Settings, app_state: AppState, media_dir: Path
+) -> None:
+    size = (media_dir / "long.wav").stat().st_size
+    async with _client_with(settings, max_upload_bytes=size - 1) as c:
+        h = await register(c)
+        resp = await _upload(c, h, media_dir / "long.wav", "Dinner", "🍜")
+        assert resp.status_code == 202, resp.text
+        body = resp.json()
+        assert [x["title"] for x in body["clips"]] == [
+            "Dinner (part 1 of 2)",
+            "Dinner (part 2 of 2)",
+        ]
+        assert body["clip"] == body["clips"][0]
+        assert all(3900 < x["duration_ms"] < 4100 for x in body["clips"])
+        assert all(x["emoji"] == "🍜" and x["size_bytes"] < size for x in body["clips"])
+        # Each half is its own clip with its own job, and part 1 is listed first.
+        assert await queue_depth(app_state.redis) == 2
+        listed = (await c.get("/api/v1/clips", headers=h)).json()["items"]
+        assert [x["id"] for x in listed] == [x["id"] for x in body["clips"]]
+        me = (await c.get("/api/v1/auth/me", headers=h)).json()
+        for x in body["clips"]:
+            assert await app_state.storage.exists(f"users/{me['id']}/clips/{x['id']}/source.wav")
+    assert not list(Path(settings.tmp_dir).glob("upload-*"))
+
+
+async def test_long_upload_becomes_two_clips(
+    settings: Settings, app_state: AppState, media_dir: Path
+) -> None:
+    async with _client_with(settings, max_duration_s=2) as c:
+        h = await register(c)
+        resp = await _upload(c, h, media_dir / "clip.mp4", "x" * 255)
+        assert resp.status_code == 202, resp.text
+        titles = [x["title"] for x in resp.json()["clips"]]
+        assert [len(t) for t in titles] == [255, 255]
+        assert titles[1].endswith("x (part 2 of 2)")
+
+
+async def test_emoji_is_saved_and_checked(client: AsyncClient, media_dir: Path) -> None:
+    h = await register(client)
+    for emoji in ["🍜", "👨‍👩‍👧", "🇨🇳", "❤️", "1️⃣"]:
+        resp = await _upload(client, h, media_dir / "tone.mp3", emoji=emoji)
+        assert resp.status_code == 202, resp.text
+        assert resp.json()["clip"]["emoji"] == emoji
+    assert (await _upload(client, h, media_dir / "tone.mp3")).json()["clip"]["emoji"] is None
+    for bad in ["abc", "7", "🍜 x"]:
+        assert (await _upload(client, h, media_dir / "tone.mp3", emoji=bad)).status_code == 422
+
+
+def test_stale_upload_folders_are_removed(tmp_path: Path) -> None:
+    for name in ["upload-old", "upload-new", "other"]:
+        (tmp_path / name).mkdir()
+    for name in ["upload-old", "other"]:
+        os.utime(tmp_path / name, (0, 0))
+    remove_stale_uploads(str(tmp_path))
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["other", "upload-new"]
 
 
 async def test_list_pagination_and_isolation(client: AsyncClient, media_dir: Path) -> None:

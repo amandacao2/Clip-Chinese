@@ -154,7 +154,7 @@ async def raw_engine(infra: Infra) -> AsyncIterator[object]:
     await engine.dispose()
 
 
-def _ffmpeg(*args: str) -> None:
+def ffmpeg(*args: str) -> None:
     subprocess.run(["ffmpeg", "-nostdin", "-y", "-v", "error", *args], check=True)  # noqa: S603, S607
 
 
@@ -163,10 +163,10 @@ def media_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """Small synthetic media files generated with ffmpeg."""
     d = tmp_path_factory.mktemp("media")
     tone = ["-f", "lavfi", "-i", "sine=frequency=440:duration=3"]
-    _ffmpeg(*tone, str(d / "tone.wav"))
-    _ffmpeg(*tone, "-c:a", "libmp3lame", str(d / "tone.mp3"))
-    _ffmpeg(*tone, "-c:a", "aac", str(d / "tone.m4a"))
-    _ffmpeg(
+    ffmpeg(*tone, str(d / "tone.wav"))
+    ffmpeg(*tone, "-c:a", "libmp3lame", str(d / "tone.mp3"))
+    ffmpeg(*tone, "-c:a", "aac", str(d / "tone.m4a"))
+    ffmpeg(
         "-f",
         "lavfi",
         "-i",
@@ -181,7 +181,7 @@ def media_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "aac",
         str(d / "clip.mp4"),
     )
-    _ffmpeg(
+    ffmpeg(
         "-f",
         "lavfi",
         "-i",
@@ -193,6 +193,6 @@ def media_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "yuv420p",
         str(d / "silent.mp4"),
     )
-    _ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=8", str(d / "long.wav"))
+    ffmpeg("-f", "lavfi", "-i", "sine=frequency=440:duration=8", str(d / "long.wav"))
     (d / "notes.txt").write_text("not a video at all\n" * 100)
     return d

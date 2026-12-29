@@ -22,7 +22,7 @@ config:
   embeddingBaseUrl: ""
   device: auto                     # auto | cpu | cuda
   logLevel: INFO
-  maxUploadMb: 200
+  maxUploadMb: 200                 # per clip; uploads up to twice this are split into two clips
   workerConcurrency: 2
   demoEmail: demo@clipzh.app
 

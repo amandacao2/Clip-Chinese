@@ -122,7 +122,7 @@ function ReviewSession({ initial, total }: { initial: DueCard[]; total: number }
         <p className="mt-2 text-slate-500">
           {total ? `${total} cards in your deck.` : "Add cards from a clip's transcript."}
         </p>
-        <Link to="/" className="mt-4 inline-block text-sky-700 hover:underline">
+        <Link to="/clips" className="mt-4 inline-block text-sky-700 hover:underline">
           Back to your clips
         </Link>
       </div>

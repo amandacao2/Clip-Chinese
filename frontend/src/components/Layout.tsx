@@ -3,7 +3,7 @@ import { useAuth } from "@/auth/useAuth";
 import { useDue, useMe } from "@/api/hooks";
 
 const link = ({ isActive }: { isActive: boolean }) =>
-  `whitespace-nowrap rounded-md px-2 py-1.5 sm:px-3 text-sm font-medium ${
+  `whitespace-nowrap rounded-md px-1.5 py-1.5 sm:px-3 text-sm font-medium ${
     isActive ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
   }`;
 
@@ -22,12 +22,15 @@ export function Layout() {
           >
             <span className="hidden sm:inline">Clip → </span>中文
           </NavLink>
-          <nav className="flex gap-1">
+          <nav className="flex sm:gap-1">
             <NavLink to="/" end className={link}>
+              Upload
+            </NavLink>
+            <NavLink to="/clips" className={link}>
               Library
             </NavLink>
             <NavLink to="/vocab" className={link}>
-              Vocabulary
+              Vocab<span className="hidden sm:inline">ulary</span>
             </NavLink>
             <NavLink to="/review" className={link}>
               Review{due.data?.due_count ? ` (${due.data.due_count})` : ""}
@@ -38,7 +41,7 @@ export function Layout() {
             <button
               type="button"
               onClick={() => void logout()}
-              className="rounded-md px-2 py-1 whitespace-nowrap hover:bg-slate-100"
+              className="rounded-md px-1 py-1 whitespace-nowrap sm:px-2 hover:bg-slate-100"
             >
               Sign out
             </button>

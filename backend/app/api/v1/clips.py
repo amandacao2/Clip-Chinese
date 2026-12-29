@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, Request, Response, Up
 from app.api.deps import CurrentUser, SessionDep, StateDep, rate_limited
 from app.schemas.clips import ClipAccepted, ClipDetail, ClipOut, JobOut
 from app.schemas.common import Page
-from app.services.clips import ClipService
+from app.services.clips import ClipService, UploadResult
 
 router = APIRouter(prefix="/clips", tags=["clips"])
 
@@ -18,6 +18,13 @@ def _svc(session: SessionDep, state: StateDep) -> ClipService:
 
 
 Svc = Annotated[ClipService, Depends(_svc)]
+
+
+def _accepted(results: list[UploadResult]) -> ClipAccepted:
+    clips = [ClipOut.model_validate(r.clip) for r in results]
+    return ClipAccepted(
+        clip=clips[0], job=JobOut(id=results[0].job_key, status="queued"), clips=clips
+    )
 
 
 @router.post(
@@ -31,15 +38,21 @@ async def upload_clip(
     response: Response,
     user: CurrentUser,
     svc: Svc,
-    file: Annotated[UploadFile, File(description="mp4/mov/webm/mp3/m4a/wav, ≤200 MB, ≤5 min")],
+    file: Annotated[
+        UploadFile,
+        File(
+            description="mp4/mov/webm/mp3/m4a/wav, ≤400 MB, ≤10 min. "
+            "Over 200 MB or 5 min it is split into two clips."
+        ),
+    ],
     title: Annotated[str | None, Form(max_length=255)] = None,
+    emoji: Annotated[str | None, Form(max_length=32)] = None,
 ) -> ClipAccepted:
     cl = request.headers.get("content-length")
-    result = await svc.upload(user, file, title, int(cl) if cl and cl.isdigit() else None)
-    response.headers["Location"] = f"/api/v1/clips/{result.clip.id}"
-    return ClipAccepted(
-        clip=ClipOut.model_validate(result.clip), job=JobOut(id=result.job_key, status="queued")
-    )
+    declared = int(cl) if cl and cl.isdigit() else None
+    results = await svc.upload(user, file, title, declared, emoji)
+    response.headers["Location"] = f"/api/v1/clips/{results[0].clip.id}"
+    return _accepted(results)
 
 
 @router.get("", response_model=Page[ClipOut])
@@ -69,7 +82,4 @@ async def delete_clip(clip_id: uuid.UUID, user: CurrentUser, svc: Svc) -> None:
 
 @router.post("/{clip_id}/retry", status_code=status.HTTP_202_ACCEPTED, response_model=ClipAccepted)
 async def retry_clip(clip_id: uuid.UUID, user: CurrentUser, svc: Svc) -> ClipAccepted:
-    result = await svc.retry(user, clip_id)
-    return ClipAccepted(
-        clip=ClipOut.model_validate(result.clip), job=JobOut(id=result.job_key, status="queued")
-    )
+    return _accepted([await svc.retry(user, clip_id)])

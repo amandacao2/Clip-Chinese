@@ -46,10 +46,10 @@ async def seed_demo(settings: Settings) -> None:
                 return
             with DEMO_CLIP.open("rb") as fh:
                 upload = UploadFile(fh, filename=DEMO_CLIP.name, size=DEMO_CLIP.stat().st_size)
-                result = await ClipService(s, settings, storage, redis).upload(
+                results = await ClipService(s, settings, storage, redis).upload(
                     user, upload, DEMO_TITLE, upload.size
                 )
-            log.info("demo_clip_queued", clip_id=str(result.clip.id))
+            log.info("demo_clip_queued", clip_id=str(results[0].clip.id))
     finally:
         await redis.aclose()
         await engine.dispose()

@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     rate_limit_explain: str = "30/60"
 
     # Uploads
+    # Limits for one clip. An upload up to twice as large or as long is split into two clips.
     max_upload_bytes: int = 200 * 1024 * 1024
     max_duration_s: float = 300.0
 

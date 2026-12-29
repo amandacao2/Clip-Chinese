@@ -32,6 +32,7 @@ export interface TokenResponse {
 export interface Clip {
   id: string;
   title: string;
+  emoji: string | null;
   original_filename: string;
   content_type: string;
   size_bytes: number;
@@ -55,6 +56,8 @@ export interface ClipDetail extends Clip {
 export interface ClipAccepted {
   clip: Clip;
   job: { id: string; status: string };
+  /** Two when a big upload was split in half. */
+  clips: Clip[];
 }
 
 export interface Token {

@@ -5,7 +5,7 @@ metadata:
   name: {{ include "clipzh.fullname" . }}
   labels: {{- include "clipzh.labels" . | nindent 4 }}
   annotations:
-    nginx.ingress.kubernetes.io/proxy-body-size: "{{ add .Values.config.maxUploadMb 10 }}m"
+    nginx.ingress.kubernetes.io/proxy-body-size: "{{ add (mul .Values.config.maxUploadMb 2) 10 }}m"
     nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
     {{- with .Values.ingress.annotations }}
     {{- toYaml . | nindent 4 }}

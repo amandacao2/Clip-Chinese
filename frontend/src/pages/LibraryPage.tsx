@@ -1,31 +1,37 @@
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useClips, useDeleteClip, useRetryClip } from "@/api/hooks";
 import { ClipStatusBadge } from "@/components/ClipStatusBadge";
-import { UploadDropzone } from "@/components/UploadDropzone";
+import { clipEmoji } from "@/lib/emoji";
 import { formatBytes, formatMs } from "@/lib/format";
 
 export function LibraryPage() {
   const clips = useClips();
   const retry = useRetryClip();
   const del = useDeleteClip();
-  const navigate = useNavigate();
 
   return (
-    <div className="space-y-6">
-      <UploadDropzone
-        onUploaded={(r) => {
-          void navigate(`/clips/${r.clip.id}`);
-        }}
-      />
-      <section>
-        <h2 className="mb-3 text-lg font-semibold">Your clips</h2>
-        {clips.isLoading && <p className="text-slate-500">Loading…</p>}
-        {clips.data?.items.length === 0 && (
-          <p className="text-slate-500">No clips yet. Upload one to build your first study pack.</p>
-        )}
+    <section>
+      <h1 className="mb-4 text-2xl font-semibold">Your clips</h1>
+      {clips.isLoading && <p className="text-slate-500">Loading…</p>}
+      {clips.data?.items.length === 0 && (
+        <p className="text-slate-500">
+          No clips yet.{" "}
+          <Link to="/" className="font-medium text-blue-700 hover:underline">
+            Upload one
+          </Link>{" "}
+          to build your first study pack.
+        </p>
+      )}
+      {clips.data && clips.data.items.length > 0 && (
         <ul className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white">
-          {clips.data?.items.map((c) => (
+          {clips.data.items.map((c) => (
             <li key={c.id} className="flex items-center gap-4 p-4" data-testid="clip-row">
+              <span
+                className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-2xl"
+                aria-hidden="true"
+              >
+                {clipEmoji(c)}
+              </span>
               <div className="min-w-0 flex-1">
                 <Link to={`/clips/${c.id}`} className="font-medium hover:underline">
                   {c.title}
@@ -64,7 +70,7 @@ export function LibraryPage() {
             </li>
           ))}
         </ul>
-      </section>
-    </div>
+      )}
+    </section>
   );
 }
