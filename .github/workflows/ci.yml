@@ -259,7 +259,8 @@ jobs:
         run: |
           ./scripts/init-env.sh
           sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' .env
-          docker compose up -d --build --wait api
+          docker buildx bake --load --allow=fs.read=/dev/null -f compose.yaml api
+          docker compose up -d --no-build --wait api
           docker compose run --rm seed
       - name: Copy it over and start
         run: nohup ./start.sh --import-docker > app.log 2>&1 &
