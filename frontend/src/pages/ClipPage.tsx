@@ -7,6 +7,7 @@ import { ExplainPanel } from "@/components/study/ExplainPanel";
 import { MediaPlayer, type PlayerHandle } from "@/components/study/MediaPlayer";
 import { SegmentRow } from "@/components/study/SegmentRow";
 import { StatsPanel } from "@/components/study/StatsPanel";
+import { clipEmoji } from "@/lib/emoji";
 import { activeSegmentIndex } from "@/lib/vocab";
 
 export function ClipPage() {
@@ -54,10 +55,12 @@ export function ClipPage() {
     <div className="space-y-4">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <Link to="/" className="text-sm text-slate-500 hover:underline">
+          <Link to="/clips" className="text-sm text-slate-500 hover:underline">
             ← Library
           </Link>
-          <h1 className="text-2xl font-semibold">{c.title}</h1>
+          <h1 className="text-2xl font-semibold">
+            {clipEmoji(c)} {c.title}
+          </h1>
         </div>
         <ClipStatusBadge clip={c} />
       </div>

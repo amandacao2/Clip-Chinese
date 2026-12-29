@@ -23,6 +23,7 @@ ALLOWED_MIME: dict[str, str] = {
     "audio/x-wav": "wav",
     "audio/wav": "wav",
 }
+MP4_FAMILY = {"mp4", "mov", "m4a"}
 ALLOWED_FORMATS = {"mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm", "mp3", "wav"}
 
 
@@ -128,6 +129,86 @@ async def extract_audio(src: Path, wav_out: Path, m4a_out: Path) -> None:
         "+faststart",
         str(m4a_out),
     )
+
+
+async def _keyframes(path: Path) -> list[float]:
+    """Times (from the start of the file) at which the video can be cut without re-encoding."""
+    out = await _run(
+        _bin("ffprobe"),
+        "-v",
+        "error",
+        "-select_streams",
+        "v:0",
+        "-show_entries",
+        "format=start_time:packet=pts_time,flags",
+        "-print_format",
+        "json",
+        str(path),
+        limit_s=120,
+    )
+    data = json.loads(out)
+    start = float(data.get("format", {}).get("start_time") or 0.0)
+    return [
+        float(p["pts_time"]) - start
+        for p in data.get("packets", [])
+        if "K" in p.get("flags", "") and "pts_time" in p
+    ]
+
+
+async def split_in_half(
+    src: Path, out_dir: Path, mime: str, ext: str, info: ProbeResult
+) -> list[Path]:
+    """Split a file into two files that follow each other exactly.
+
+    The streams are copied, which takes seconds and keeps the quality. Video can only be cut
+    at a keyframe, so the one nearest to the middle is used. A video without one in its middle
+    half is re-encoded instead.
+    """
+    cut = info.duration_s / 2
+    maps = ["-map", "0:a:0"]
+    codec = ["-c", "copy"]
+    # The muxer has to accept the original codecs: Matroska takes more of them than WebM.
+    fmt = "matroska" if mime == "video/x-matroska" else {"m4a": "ipod"}.get(ext, ext)
+    if info.has_video:
+        maps = ["-map", "0:v:0", *maps]
+        middle = [
+            t for t in await _keyframes(src) if 0.25 <= t / max(info.duration_s, 0.001) <= 0.75
+        ]
+        if middle:
+            cut = min(middle, key=lambda t: abs(t - cut))
+        else:
+            ext = fmt = "mp4"
+            codec = ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "26"]
+            codec += ["-pix_fmt", "yuv420p", "-vf", "scale='min(1280,iw)':-2"]
+            codec += ["-force_key_frames", f"{cut:.3f}", "-c:a", "aac"]
+    options = ["-segment_format_options", "movflags=+faststart"] if ext in MP4_FAMILY else []
+    # Aim a little before the keyframe: aiming even 1 ms late would cut at the next one.
+    await _run(
+        _bin("ffmpeg"),
+        "-nostdin",
+        "-y",
+        "-v",
+        "error",
+        "-i",
+        str(src),
+        *maps,
+        *codec,
+        "-f",
+        "segment",
+        "-segment_format",
+        fmt,
+        *options,
+        "-segment_times",
+        f"{max(cut - 0.05, 0.001):.3f}",
+        "-reset_timestamps",
+        "1",
+        str(out_dir / f"part%d.{ext}"),
+        limit_s=280,
+    )
+    parts = sorted(out_dir.glob(f"part*.{ext}"))
+    if len(parts) != 2:
+        raise MediaError(f"splitting made {len(parts)} parts instead of 2")
+    return parts
 
 
 async def cut_audio(src: Path, out: Path, start_s: float, end_s: float) -> None:

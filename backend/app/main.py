@@ -14,6 +14,7 @@ from app.core.errors import install_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import RequestContextMiddleware
 from app.core.state import AppState
+from app.services.clips import remove_stale_uploads
 
 log = get_logger(__name__)
 
@@ -29,6 +30,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             await app.state.resources.storage.ensure_bucket()
         except Exception as exc:
             log.warning("bucket_check_failed", error=str(exc))
+        remove_stale_uploads(settings.tmp_dir)
         log.info("startup", env=settings.env, version=__version__)
         try:
             yield

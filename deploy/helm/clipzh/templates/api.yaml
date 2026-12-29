@@ -64,7 +64,7 @@ spec:
           volumeMounts: [{ name: tmp, mountPath: /tmp }]
       volumes:
         - name: tmp
-          emptyDir: { sizeLimit: {{ printf "%dMi" (add (mul .Values.config.maxUploadMb 2) 256) }} }
+          emptyDir: { sizeLimit: {{ printf "%dMi" (add (mul .Values.config.maxUploadMb 4) 256) }} }
       {{- with .Values.api.nodeSelector }}
       nodeSelector: {{- toYaml . | nindent 8 }}
       {{- end }}

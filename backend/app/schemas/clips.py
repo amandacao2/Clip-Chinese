@@ -11,6 +11,7 @@ from app.schemas.common import ApiModel
 class ClipOut(ApiModel):
     id: uuid.UUID
     title: str
+    emoji: str | None
     original_filename: str
     content_type: str
     size_bytes: int
@@ -39,3 +40,5 @@ class JobOut(BaseModel):
 class ClipAccepted(BaseModel):
     clip: ClipOut
     job: JobOut
+    # Every clip the request queued: two when a large upload was split, `clip` being the first.
+    clips: list[ClipOut]

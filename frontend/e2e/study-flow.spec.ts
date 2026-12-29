@@ -13,10 +13,18 @@ test("upload a clip, make a card from the transcript and review it", async ({ pa
   await page.getByLabel("Email").fill(email);
   await page.getByLabel("Password").fill("correct horse battery");
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page.getByRole("heading", { name: "Your clips" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Upload a Mandarin clip" })).toBeVisible();
 
   await page.getByTestId("upload-input").setInputFiles(path.join(here, "fixtures", "demo.wav"));
+  await page.getByRole("button", { name: /^Icon/ }).click();
+  await page.getByRole("button", { name: "🍜" }).click();
+  await page.getByLabel("Name").fill("Dinner plans");
+  await page.getByRole("button", { name: "Upload clip" }).click();
   await expect(page).toHaveURL(/\/clips\/[0-9a-f-]+$/);
+  await expect(page.getByRole("heading", { name: "🍜 Dinner plans" })).toBeVisible();
+  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await expect(page.getByTestId("clip-row")).toContainText("Dinner plans");
+  await page.getByRole("link", { name: "Dinner plans" }).click();
 
   // The worker processes the clip; the page polls until the transcript appears.
   const segments = page.getByTestId("segment");

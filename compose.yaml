@@ -122,6 +122,9 @@ services:
 
   api:
     <<: *backend
+    # Uploads are up to 400 MB, so they are kept on disk while they are checked, not in memory.
+    tmpfs: []
+    volumes: [uploads:/tmp]
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -167,5 +170,6 @@ volumes:
   pgdata:
   redisdata:
   miniodata:
+  uploads:
   models:
   ollama:

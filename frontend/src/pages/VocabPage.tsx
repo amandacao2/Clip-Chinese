@@ -239,7 +239,7 @@ function Finished({ title, text }: { title: string; text: string }) {
     <div className="mx-auto mt-8 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center">
       <h2 className="text-xl font-semibold">{title}</h2>
       <p className="mt-2 text-slate-500">{text}</p>
-      <Link to="/" className="mt-4 inline-block text-sky-700 hover:underline">
+      <Link to="/clips" className="mt-4 inline-block text-sky-700 hover:underline">
         Back to your clips
       </Link>
     </div>

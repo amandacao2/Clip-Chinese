@@ -37,7 +37,7 @@ spec:
           securityContext: {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           env:
             - { name: API_UPSTREAM, value: "http://{{ include "clipzh.apiHost" . }}:8000" }
-            - { name: MAX_UPLOAD_SIZE, value: "{{ add .Values.config.maxUploadMb 10 }}m" }
+            - { name: MAX_UPLOAD_SIZE, value: "{{ add (mul .Values.config.maxUploadMb 2) 10 }}m" }
           ports: [{ name: http, containerPort: 8080 }]
           readinessProbe:
             httpGet: { path: /nginx-health, port: http }
