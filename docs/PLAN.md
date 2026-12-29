@@ -12,7 +12,7 @@ flowchart LR
   W -->|ffmpeg| S3
   W --> ASR[faster-whisper]
   W --> OCR[PaddleOCR]
-  W --> NLP[jieba · pypinyin · OpenCC · CC-CEDICT · HSK 3.0]
+  W --> NLP[jieba · pypinyin · OpenCC · CC-CEDICT]
   W --> LLM[LLM provider: OpenAI-compatible or Ollama]
   W --> EMB[Embedding provider: bge-m3]
   W --> PG
@@ -22,14 +22,12 @@ flowchart LR
 
 | Table | Key columns | Indexes |
 |---|---|---|
-| users | email, password_hash (argon2), settings (script pref) | unique(email) |
+| users | email, password_hash (argon2) | unique(email) |
 | refresh_tokens | user_id, token_hash, expires_at, revoked_at | unique(token_hash) |
 | clips | user_id, title, status, stage, progress, error, media_key, audio_key, duration_s, sha256 | (user_id, created_at, id) |
 | jobs | clip_id, kind, attempts, idempotency_key, started_at, finished_at | unique(idempotency_key) |
 | segments | clip_id, idx, start_ms, end_ms, text, source, confidence, asr_text, ocr_text, text_hash, translation, embedding vector(1024), tsv | (clip_id, idx), HNSW(embedding), GIN(tsv), GIN trgm(text) |
-| tokens | segment_id, idx, word, pinyin, hsk_level, is_punct | (segment_id, idx), (word) |
-| dictionary_entries | simplified, traditional, pinyin, definitions | (simplified), (traditional) |
-| hsk_words | word, level | unique(word) |
+| tokens | segment_id, idx, word, pinyin, definition, is_punct | (segment_id, idx), (word) |
 | grammar_points / grammar_chunks | slug, title, level / point_id, content, embedding, tsv | HNSW(embedding), GIN(tsv), GIN trgm(content) |
 | explanations | sentence_hash, model, user_id, body, citations | unique(sentence_hash, model) |
 | cards | user_id, word, pinyin, definition, segment_id, clip_id, audio_key, fsrs_card JSON, due | (user_id, due), unique(user_id, word, segment_id) |

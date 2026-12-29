@@ -1,6 +1,7 @@
 import uuid
 
 import pytest
+from app.core.config import Settings
 from app.models import Clip, Segment, SegmentSource, User
 from app.providers.embeddings import HashingEmbedder
 from app.services.nlp import get_segmenter
@@ -12,7 +13,7 @@ EMB = HashingEmbedder(1024)
 
 
 async def retriever(session: AsyncSession) -> Retriever:
-    return Retriever(session, EMB, await get_segmenter(session))
+    return Retriever(session, EMB, await get_segmenter(Settings(env="test")))
 
 
 @pytest.mark.parametrize(
@@ -49,7 +50,7 @@ async def test_no_relevant_grammar_returns_empty(session: AsyncSession) -> None:
 async def test_tsquery_terms_are_valid_sql(session: AsyncSession) -> None:
     from sqlalchemy import func, select
 
-    seg = await get_segmenter(session)
+    seg = await get_segmenter(Settings(env="test"))
     q = tsquery_terms(seg, "I'm 学生, it's 'quoted' & | !")
     assert (await session.execute(select(func.to_tsquery("simple", q)))).scalar()
 
@@ -71,7 +72,7 @@ async def _user_with_segments(
     )
     session.add(clip)
     await session.flush()
-    seg = await get_segmenter(session)
+    seg = await get_segmenter(Settings(env="test"))
     vecs = await EMB.embed(texts)
     segs = []
     for i, (t, v) in enumerate(zip(texts, vecs, strict=True)):
@@ -112,4 +113,4 @@ async def test_similar_sentences_are_user_scoped(session: AsyncSession) -> None:
 async def test_seed_is_idempotent(session: AsyncSession) -> None:
     from app.services.grammar_kb import seed_grammar
 
-    assert await seed_grammar(session, EMB, await get_segmenter(session)) == 0
+    assert await seed_grammar(session, EMB, await get_segmenter(Settings(env="test"))) == 0

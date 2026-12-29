@@ -1,215 +1,247 @@
-import { useState } from "react";
-import type { VocabState } from "@/api/types";
-import { useBulkVocab, useCards, useDeleteCard, useSetVocab, useVocab } from "@/api/hooks";
-import { downloadFile } from "@/lib/download";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import type { NewWord } from "@/api/types";
+import { useNewWords, useSetVocab } from "@/api/hooks";
+import { CardFaces } from "@/components/study/Flashcard";
+import { deckReducer, reinsertAt, startDeck } from "@/lib/deck";
 import { errorMessage } from "@/lib/format";
-import { VOCAB_LABEL } from "@/lib/vocab";
 
-const STATES: VocabState[] = ["learning", "known", "ignored", "unknown"];
+const LEAVE_MS = 350;
 
-function BulkHsk() {
-  const bulk = useBulkVocab();
-  const [level, setLevel] = useState(2);
-  return (
-    <form
-      className="flex flex-wrap items-center gap-2 text-sm"
-      onSubmit={(e) => {
-        e.preventDefault();
-        bulk.mutate({ state: "known", hsk_max_level: level });
-      }}
-    >
-      <span>Mark every word up to</span>
-      <select
-        aria-label="HSK level"
-        value={level}
-        onChange={(e) => {
-          setLevel(Number(e.target.value));
-        }}
-        className="rounded border border-slate-300 px-1 py-0.5"
-      >
-        {[1, 2, 3, 4, 5, 6, 7].map((n) => (
-          <option key={n} value={n}>
-            HSK {n === 7 ? "7–9" : n}
-          </option>
-        ))}
-      </select>
-      <span>as known</span>
-      <button
-        type="submit"
-        disabled={bulk.isPending}
-        className="rounded-md bg-slate-900 px-3 py-1 text-white disabled:opacity-60"
-      >
-        Apply
-      </button>
-      {bulk.data && <span className="text-emerald-700">{bulk.data.updated} words updated.</span>}
-      {bulk.error && <span className="text-red-600">{errorMessage(bulk.error)}</span>}
-    </form>
-  );
+export function VocabPage() {
+  const words = useNewWords();
+  if (words.isLoading) return <p className="text-slate-500">Loading…</p>;
+  if (!words.data) return <p className="text-red-600">{errorMessage(words.error)}</p>;
+  return <Deck words={words.data} />;
 }
 
-function Exports() {
+function Deck({ words }: { words: NewWord[] }) {
+  // The deck is dealt once: saving an answer doesn't reload or reorder it.
+  const [deck, dispatch] = useReducer(deckReducer, words, startDeck);
+  const [flipped, setFlipped] = useState(false);
+  // Counts answers, so that a card that comes straight back is still a fresh card.
+  const [turn, setTurn] = useState(0);
+  const [leaving, setLeaving] = useState<{
+    card: NewWord;
+    flipped: boolean;
+    known: boolean;
+    turn: number;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const run = (path: string, name: string) => {
-    setError(null);
-    downloadFile(path, name).catch((e: unknown) => {
-      setError(errorMessage(e));
-    });
+  const { mutateAsync } = useSetVocab();
+  const leaveTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const card = deck.cards[0];
+
+  useEffect(
+    () => () => {
+      clearTimeout(leaveTimer.current);
+    },
+    [],
+  );
+
+  const save = useCallback(
+    (change: Parameters<typeof mutateAsync>[0], onError?: () => void) => {
+      setError(null);
+      mutateAsync(change).catch((e: unknown) => {
+        setError(`Couldn't save "${change.word}": ${errorMessage(e)}`);
+        onError?.();
+      });
+    },
+    [mutateAsync],
+  );
+
+  const nextTurn = useCallback(() => {
+    setFlipped(false);
+    setTurn((n) => n + 1);
+  }, []);
+
+  const answer = useCallback(
+    (known: boolean) => {
+      if (!card) return;
+      setLeaving({ card, flipped, known, turn });
+      clearTimeout(leaveTimer.current);
+      leaveTimer.current = setTimeout(() => {
+        setLeaving(null);
+      }, LEAVE_MS);
+      if (known) {
+        dispatch({ type: "known" });
+        save({ word: card.word, state: "known" }, () => {
+          dispatch({ type: "restore", card });
+        });
+      } else {
+        dispatch({ type: "unknown", position: reinsertAt(deck.cards.length - 1) });
+        if (!card.starred) save({ word: card.word, starred: true });
+      }
+      nextTurn();
+    },
+    [card, deck.cards.length, flipped, turn, save, nextTurn],
+  );
+
+  const undo = () => {
+    if (!deck.last) return;
+    const { word, state, starred } = deck.last.card;
+    dispatch({ type: "undo" });
+    save({ word, state, starred });
+    setLeaving(null);
+    nextTurn();
   };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      // Leave browser shortcuts (Alt+← goes back) and held-down keys alone.
+      if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+        e.preventDefault();
+        answer(e.key === "ArrowRight");
+      } else if (e.key === " " || e.key === "Enter") {
+        // A focused button or link handles these itself.
+        if (e.target instanceof Element && e.target.closest("button, a")) return;
+        e.preventDefault();
+        setFlipped((f) => !f);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [answer]);
+
+  if (words.length === 0)
+    return (
+      <Finished
+        title="No new words"
+        text="Upload a clip and its words will show up here as flashcards."
+      />
+    );
+
   return (
-    <div className="flex items-center gap-2 text-sm">
-      <button
-        type="button"
-        onClick={() => {
-          run("/export/anki", "clip-chinese.apkg");
-        }}
-        className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-50"
-      >
-        Export Anki deck
-      </button>
-      <button
-        type="button"
-        onClick={() => {
-          run("/export/csv", "clip-chinese.csv");
-        }}
-        className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-50"
-      >
-        Export CSV
-      </button>
-      {error && <span className="text-red-600">{error}</span>}
+    <div className="mx-auto flex max-w-md flex-col items-center">
+      <div className="w-full">
+        <div className="flex items-baseline justify-between">
+          <h1 className="text-xl font-semibold">New words</h1>
+          <p className="text-sm text-slate-500" data-testid="deck-progress">
+            {deck.cards.length} left · {deck.known} known
+          </p>
+        </div>
+        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-200">
+          <div
+            className="h-full rounded-full bg-emerald-500 transition-[width] duration-300"
+            style={{ width: `${(deck.known / (deck.known + deck.cards.length)) * 100}%` }}
+          />
+        </div>
+      </div>
+
+      {card ? (
+        <>
+          <div className="@container relative mt-10 aspect-[5/7] w-[min(19rem,72vw,calc((100vh-20rem)*5/7))] min-w-52">
+            {deck.cards.length > 1 && (
+              <div
+                aria-hidden
+                data-testid="card-behind"
+                className="absolute inset-0 origin-bottom translate-x-3 rotate-[7deg] rounded-[1.75rem] border border-sky-200 bg-gradient-to-br from-sky-100 to-sky-200 shadow-lg shadow-slate-900/10"
+              />
+            )}
+            <div key={turn} className="absolute inset-0 animate-card-in motion-reduce:animate-none">
+              <button
+                type="button"
+                data-testid="flashcard"
+                data-flipped={flipped}
+                aria-label={
+                  flipped
+                    ? `${card.word}, ${card.pinyin}, ${card.definition}. Show front`
+                    : `${card.word}. Show translation`
+                }
+                onClick={() => {
+                  setFlipped(!flipped);
+                }}
+                className="absolute inset-0 w-full cursor-pointer rounded-[1.75rem] perspective-distant focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-500"
+              >
+                <CardFaces card={card} flipped={flipped} />
+              </button>
+              <button
+                type="button"
+                aria-label={card.starred ? "Remove star" : "Add star"}
+                aria-pressed={card.starred}
+                onClick={() => {
+                  dispatch({ type: "star", starred: !card.starred });
+                  save({ word: card.word, starred: !card.starred });
+                }}
+                className={`absolute top-3 right-3 flex size-11 items-center justify-center rounded-full text-2xl leading-none hover:bg-slate-100 ${
+                  card.starred ? "text-amber-400" : "text-slate-300 hover:text-slate-400"
+                }`}
+              >
+                {card.starred ? "★" : "☆"}
+              </button>
+            </div>
+            {leaving && (
+              <div
+                key={`leaving-${leaving.turn}`}
+                aria-hidden
+                className={`pointer-events-none absolute inset-0 z-10 perspective-distant motion-reduce:hidden ${
+                  leaving.known ? "animate-card-known" : "animate-card-unknown"
+                }`}
+              >
+                <CardFaces card={leaving.card} flipped={leaving.flipped} />
+              </div>
+            )}
+          </div>
+
+          <div className="mt-8 grid w-full max-w-xs grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                answer(false);
+              }}
+              className="rounded-xl border border-amber-200 bg-amber-50 py-3 font-medium text-amber-900 hover:bg-amber-100"
+            >
+              <span aria-hidden>← </span>Don't know
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                answer(true);
+              }}
+              className="rounded-xl border border-emerald-200 bg-emerald-50 py-3 font-medium text-emerald-900 hover:bg-emerald-100"
+            >
+              Know it<span aria-hidden> →</span>
+            </button>
+          </div>
+          <p className="mt-3 text-center text-xs text-slate-500">
+            Click the card or press Space to flip it
+          </p>
+        </>
+      ) : (
+        <Finished
+          title="You know every word in your clips"
+          text={`You marked ${deck.known} ${deck.known === 1 ? "word" : "words"} as known this time.`}
+        />
+      )}
+      {deck.last && (
+        <button
+          type="button"
+          onClick={undo}
+          className="mt-2 rounded-md px-3 py-1 text-sm text-slate-600 hover:bg-slate-100"
+        >
+          Undo last answer
+        </button>
+      )}
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-red-600">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
 
-function CardList() {
-  const cards = useCards();
-  const del = useDeleteCard();
-  const items = cards.data?.pages.flatMap((p) => p.items) ?? [];
+function Finished({ title, text }: { title: string; text: string }) {
   return (
-    <section>
-      <div className="mb-2 flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Cards ({items.length})</h2>
-        <Exports />
-      </div>
-      {items.length === 0 && !cards.isLoading && (
-        <p className="text-sm text-slate-500">No cards yet.</p>
-      )}
-      <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
-        {items.map((c) => (
-          <li
-            key={c.id}
-            className="flex items-center gap-3 px-4 py-2 text-sm"
-            data-testid="card-row"
-          >
-            <span className="text-lg" lang="zh">
-              {c.word}
-            </span>
-            <span className="text-slate-500">{c.pinyin}</span>
-            <span className="min-w-0 flex-1 truncate text-slate-600">{c.definition}</span>
-            <span className="text-xs text-slate-400">
-              due {new Date(c.due).toLocaleDateString()}
-            </span>
-            <button
-              type="button"
-              onClick={() => {
-                del.mutate(c.id);
-              }}
-              className="text-xs text-slate-400 hover:text-red-600"
-              aria-label={`Delete card ${c.word}`}
-            >
-              Delete
-            </button>
-          </li>
-        ))}
-      </ul>
-      {cards.hasNextPage && (
-        <button
-          type="button"
-          onClick={() => void cards.fetchNextPage()}
-          className="mt-2 text-sm text-sky-700"
-        >
-          Load more
-        </button>
-      )}
-    </section>
-  );
-}
-
-export function VocabPage() {
-  const [filter, setFilter] = useState<VocabState>("learning");
-  const vocab = useVocab(filter);
-  const setVocab = useSetVocab();
-  const words = vocab.data?.pages.flatMap((p) => p.items) ?? [];
-
-  return (
-    <div className="space-y-8">
-      <section className="space-y-3">
-        <h1 className="text-2xl font-semibold">Vocabulary</h1>
-        <BulkHsk />
-        <div className="flex gap-1" role="tablist">
-          {STATES.map((s) => (
-            <button
-              key={s}
-              type="button"
-              role="tab"
-              aria-selected={filter === s}
-              onClick={() => {
-                setFilter(s);
-              }}
-              className={`rounded-md px-3 py-1 text-sm ${
-                filter === s ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-              }`}
-            >
-              {VOCAB_LABEL[s]}
-            </button>
-          ))}
-        </div>
-        {vocab.isLoading && <p className="text-slate-500">Loading…</p>}
-        {words.length === 0 && !vocab.isLoading && (
-          <p className="text-sm text-slate-500">No words here yet.</p>
-        )}
-        <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
-          {words.map((w) => (
-            <li
-              key={w.word}
-              data-testid="vocab-word"
-              className="flex items-center justify-between rounded-lg border border-slate-200 bg-white px-3 py-2"
-            >
-              <span lang="zh" className="text-lg">
-                {w.word}
-              </span>
-              <span className="flex items-center gap-1">
-                {w.hsk_level !== null && (
-                  <span className="text-[10px] text-slate-400">HSK{w.hsk_level}</span>
-                )}
-                <select
-                  aria-label={`State of ${w.word}`}
-                  value={w.state}
-                  onChange={(e) => {
-                    setVocab.mutate({ word: w.word, state: e.target.value as VocabState });
-                  }}
-                  className="rounded border-none bg-transparent text-xs text-slate-500"
-                >
-                  {STATES.map((s) => (
-                    <option key={s} value={s}>
-                      {VOCAB_LABEL[s]}
-                    </option>
-                  ))}
-                </select>
-              </span>
-            </li>
-          ))}
-        </ul>
-        {vocab.hasNextPage && (
-          <button
-            type="button"
-            onClick={() => void vocab.fetchNextPage()}
-            className="text-sm text-sky-700"
-          >
-            Load more
-          </button>
-        )}
-      </section>
-      <CardList />
+    <div className="mx-auto mt-8 w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8 text-center">
+      <h2 className="text-xl font-semibold">{title}</h2>
+      <p className="mt-2 text-slate-500">{text}</p>
+      <Link to="/" className="mt-4 inline-block text-sky-700 hover:underline">
+        Back to your clips
+      </Link>
     </div>
   );
 }

@@ -92,7 +92,7 @@ migrations:
   # Runs `alembic upgrade head` as a hook: after install, before every upgrade.
   enabled: true
 seed:
-  # Loads dictionary, HSK list, grammar KB (and the demo account) after install/upgrade.
+  # Loads the grammar KB (and the demo account) after install/upgrade.
   enabled: true
 
 ingress:

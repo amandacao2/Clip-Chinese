@@ -39,17 +39,12 @@ export function WordPopover({ segment, token, onClose }: Props) {
     <div
       ref={box}
       role="dialog"
-      aria-label={`Word ${token.display}`}
+      aria-label={`Word ${token.word}`}
       className="absolute left-0 top-full z-30 mt-1 w-72 rounded-xl border border-slate-200 bg-white p-4 text-left shadow-lg"
     >
       <div className="flex items-baseline gap-2">
-        <span className="text-2xl">{token.display}</span>
+        <span className="text-2xl">{token.word}</span>
         <span className="text-slate-600">{token.pinyin}</span>
-        {token.hsk_level !== null && (
-          <span className="ml-auto rounded bg-slate-100 px-1.5 text-xs text-slate-600">
-            HSK {token.hsk_level}
-          </span>
-        )}
       </div>
       <p className="mt-2 text-sm text-slate-700">{token.definition || "No dictionary entry."}</p>
       <p className="mt-2 text-xs text-slate-500">Status: {VOCAB_LABEL[token.vocab_state]}</p>
@@ -67,22 +62,13 @@ export function WordPopover({ segment, token, onClose }: Props) {
         <button
           type="button"
           onClick={() => {
-            mark("known");
-          }}
-          className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-50"
-        >
-          Known
-        </button>
-        <button
-          type="button"
-          onClick={() => {
             mark("ignored");
           }}
           className="rounded-md border border-slate-300 px-3 py-1 hover:bg-slate-50"
         >
           Ignore
         </button>
-        {token.vocab_state !== "unknown" && (
+        {token.vocab_state !== "unknown" && token.vocab_state !== "learning" && (
           <button
             type="button"
             onClick={() => {
@@ -90,7 +76,7 @@ export function WordPopover({ segment, token, onClose }: Props) {
             }}
             className="rounded-md px-3 py-1 text-slate-500 hover:bg-slate-100"
           >
-            Reset
+            Back to new words
           </button>
         )}
       </div>

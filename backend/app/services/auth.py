@@ -18,7 +18,7 @@ from app.core.security import (
     new_refresh_token,
     verify_password,
 )
-from app.models import RefreshToken, ScriptPref, User
+from app.models import RefreshToken, User
 from app.repositories.users import RefreshTokenRepository, UserRepository
 
 log = get_logger(__name__)
@@ -90,12 +90,6 @@ class AuthService:
         if row is not None:
             await self.tokens.revoke_family(row.family_id, datetime.now(UTC))
             await self.s.commit()
-
-    async def update_prefs(self, user: User, script_pref: ScriptPref | None) -> User:
-        if script_pref is not None:
-            user.script_pref = script_pref
-        await self.s.commit()
-        return user
 
     async def _issue(self, user_id: uuid.UUID, family_id: uuid.UUID) -> TokenPair:
         st = self.settings

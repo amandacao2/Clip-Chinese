@@ -1,36 +1,14 @@
-"""Reference data: dictionary, HSK list, grammar knowledge base."""
+"""Reference data: grammar knowledge base."""
 
 import uuid
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import Computed, ForeignKey, Index, Integer, SmallInteger, String, Text
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TSVECTOR
+from sqlalchemy import Computed, ForeignKey, Index, Integer, String, Text
+from sqlalchemy.dialects.postgresql import ARRAY, TSVECTOR
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, Timestamps, UUIDPk
 from app.models.clip import EMBEDDING_DIM
-
-
-class DictionaryEntry(Base):
-    __tablename__ = "dictionary_entries"
-    __table_args__ = (
-        Index("ix_dict_simplified", "simplified"),
-        Index("ix_dict_traditional", "traditional"),
-    )
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    simplified: Mapped[str] = mapped_column(String(64))
-    traditional: Mapped[str] = mapped_column(String(64))
-    pinyin: Mapped[str] = mapped_column(String(255))
-    definitions: Mapped[list[str]] = mapped_column(JSONB)
-
-
-class HskWord(Base):
-    __tablename__ = "hsk_words"
-
-    word: Mapped[str] = mapped_column(String(64), primary_key=True)
-    level: Mapped[int] = mapped_column(SmallInteger, index=True)
-    pinyin: Mapped[str] = mapped_column(String(255), default="")
 
 
 class GrammarPoint(UUIDPk, Timestamps, Base):

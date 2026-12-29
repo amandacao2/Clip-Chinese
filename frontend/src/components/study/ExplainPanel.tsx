@@ -46,7 +46,7 @@ export function ExplainPanel({ segment }: { segment: Segment }) {
         )}
       </div>
       <p className="mt-2 text-lg" lang="zh">
-        {segment.display_text}
+        {segment.text}
       </p>
       {explain.isPending && <p className="mt-3 text-sm text-slate-500">Thinking…</p>}
       {explain.error && <p className="mt-3 text-sm text-red-600">{errorMessage(explain.error)}</p>}

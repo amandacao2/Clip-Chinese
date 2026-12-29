@@ -3,3 +3,29 @@
 @theme {
   --font-sans: "Inter", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
 }
+
+@theme {
+  --animate-card-in: card-in 300ms ease-out;
+  --animate-card-known: card-known 350ms ease-in forwards;
+  --animate-card-unknown: card-unknown 350ms ease-in forwards;
+
+  /* The next card straightens up from its tilted place in the pile. */
+  @keyframes card-in {
+    from {
+      transform: translateX(0.75rem) rotate(7deg);
+      transform-origin: bottom;
+    }
+  }
+  @keyframes card-known {
+    to {
+      transform: translateX(120%) rotate(14deg);
+      opacity: 0;
+    }
+  }
+  @keyframes card-unknown {
+    to {
+      transform: translateX(-120%) rotate(-14deg);
+      opacity: 0;
+    }
+  }
+}

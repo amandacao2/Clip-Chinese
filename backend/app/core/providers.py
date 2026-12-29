@@ -2,7 +2,7 @@
 
 Heavy local models belong to workers. A local sentence-transformers embedder is only loaded
 in the api when CLIPZH_API_LOCAL_EMBEDDER=true; otherwise (or if the `ml` extra is missing)
-the api uses stored segment embeddings and full-text search.
+the api uses the embeddings workers stored with each sentence.
 """
 
 from dataclasses import dataclass
@@ -26,8 +26,7 @@ def build_api_providers(settings: Settings) -> ApiProviders:
 
     embedder: EmbeddingProvider | None = None
     if settings.embedding_provider == "sentence_transformers" and not settings.api_local_embedder:
-        # Don't load model weights into every api replica; stored vectors cover explain and
-        # "similar to" search, and free-text search falls back to full-text.
+        # Don't load model weights into every api replica; explain uses stored vectors.
         return ApiProviders(build_llm(settings), None)
     try:
         embedder = build_embedder(settings)

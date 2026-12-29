@@ -9,9 +9,7 @@ from app.models.enums import SegmentSource, VocabState
 class TokenOut(BaseModel):
     idx: int
     word: str
-    display: str
     pinyin: str
-    hsk_level: int | None
     is_word: bool
     char_start: int
     definition: str = ""
@@ -24,7 +22,6 @@ class SegmentOut(BaseModel):
     start_ms: int
     end_ms: int
     text: str
-    display_text: str
     source: SegmentSource
     confidence: float
     asr_text: str | None
@@ -36,7 +33,6 @@ class SegmentOut(BaseModel):
 
 class TranscriptOut(BaseModel):
     clip_id: uuid.UUID
-    script: str
     segments: list[SegmentOut]
 
 
@@ -56,7 +52,6 @@ class WordStat(BaseModel):
     word: str
     pinyin: str
     definition: str
-    hsk_level: int | None
     count: int
     score: float
 
@@ -66,12 +61,4 @@ class ClipAnalysis(BaseModel):
     total_words: int
     unique_words: int
     known_pct: float
-    hsk_distribution: dict[str, int]
     top_unknown: list[WordStat]
-
-
-class DictionaryOut(BaseModel):
-    word: str
-    hsk_level: int | None
-    vocab_state: VocabState
-    entries: list[dict[str, object]]

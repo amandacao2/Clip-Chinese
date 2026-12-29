@@ -1,4 +1,4 @@
-"""Flashcards, reviews, vocabulary and exports."""
+"""Flashcards, reviews, word states and exports."""
 
 import shutil
 import uuid
@@ -9,15 +9,13 @@ from fastapi.responses import FileResponse, StreamingResponse
 from starlette.background import BackgroundTask
 
 from app.api.deps import CurrentUser, SessionDep, StateDep
-from app.models import VocabState
 from app.schemas.cards import (
     CardCreate,
     CardOut,
     DueOut,
+    NewWord,
     ReviewIn,
     ReviewOut,
-    VocabBulk,
-    VocabBulkOut,
     VocabOut,
     VocabPatch,
 )
@@ -77,29 +75,16 @@ async def review_card(
     return ReviewOut(card=svc.out(res.card), rating=res.rating, next_due=res.card.due)
 
 
-@router.get("/vocab", response_model=Page[VocabOut], tags=["vocab"])
-async def list_vocab(
-    user: CurrentUser,
-    session: SessionDep,
-    state: VocabState | None = None,
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,
-    cursor: str | None = None,
-) -> Page[VocabOut]:
-    items, nxt = await VocabService(session).list_words(user, state, limit, cursor)
-    return Page[VocabOut](items=items, next_cursor=nxt)
+@router.get("/vocab/new", response_model=list[NewWord], tags=["vocab"])
+async def new_words(user: CurrentUser, session: SessionDep) -> list[NewWord]:
+    return await VocabService(session).new_words(user)
 
 
 @router.patch("/vocab/{word}", response_model=VocabOut, tags=["vocab"])
 async def set_vocab(
     word: str, body: VocabPatch, user: CurrentUser, session: SessionDep
 ) -> VocabOut:
-    return await VocabService(session).set(user, word, body.state)
-
-
-@router.post("/vocab/bulk", response_model=VocabBulkOut, tags=["vocab"])
-async def bulk_vocab(body: VocabBulk, user: CurrentUser, session: SessionDep) -> VocabBulkOut:
-    n = await VocabService(session).bulk(user, body.state, body.hsk_max_level, body.words)
-    return VocabBulkOut(updated=n)
+    return await VocabService(session).set(user, word, body)
 
 
 @router.get("/export/csv", tags=["export"], response_class=StreamingResponse)

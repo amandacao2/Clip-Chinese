@@ -2,8 +2,8 @@
 
 Upload a short Mandarin clip (a screen recording, a Douyin/Bilibili/Shorts export, any
 audio or video file you own) and get a study pack: a timed transcript built from speech
-recognition **and** the burned-in subtitles, word-by-word pinyin, dictionary glosses and
-HSK levels, grammar explanations grounded in a curated knowledge base with citations,
+recognition **and** the burned-in subtitles, word-by-word pinyin and translations,
+grammar explanations grounded in a curated knowledge base with citations,
 and flashcards that play the original audio, scheduled with FSRS and exportable to Anki.
 
 The app never scrapes or downloads from Instagram, Douyin, Bilibili or any other
@@ -14,8 +14,10 @@ platform. Input is always a file you upload.
 | Transcript with pinyin, word popover, explanation and clip stats | Review with keyboard shortcuts |
 | --- | --- |
 | ![Clip page](docs/images/clip.png) | ![Review](docs/images/review.png) |
-| **Library and live processing status** | **Vocabulary, HSK bulk marking, Anki/CSV export** |
-| ![Library](docs/images/library.png) | ![Vocabulary](docs/images/vocab.png) |
+| **Library and live processing status** | **All cards, with Anki/CSV export** |
+| ![Library](docs/images/library.png) | ![Cards](docs/images/cards.png) |
+| **New words as flashcards** | **The back, with pinyin and translation** |
+| ![New word](docs/images/vocab.png) | ![New word, flipped](docs/images/vocab-back.png) |
 
 <sub>Screenshots come from the offline test configuration (`fake` ASR and LLM providers,
 Tesseract OCR), so the English lines are the fake provider's `[EN] …` placeholder rather
@@ -45,8 +47,8 @@ make up
 
 `make up` creates `.env` from `.env.example` with random secrets, builds the images,
 starts Postgres, Redis, MinIO, Ollama, the API, a CPU worker and the web app, runs the
-migrations and seeds CC-CEDICT, the HSK 3.0 word list, the grammar knowledge base and a
-demo account with one clip. It prints the demo login when it is done; open
+migrations and seeds the grammar knowledge base and a demo account with one clip. It
+prints the demo login when it is done; open
 <http://localhost:8080>.
 
 The first run downloads models (Ollama `qwen2.5:3b` and `bge-m3`, faster-whisper
@@ -110,11 +112,12 @@ character, each difference going to the more confident source; disagreements kee
 more confident source; confident captions with no speech are kept. Every segment records
 its source and both raw readings, and can be edited (it is then re-analysed).
 
-**Analysis.** OpenCC normalises to Simplified (Traditional display is a toggle), jieba
-segments with a slang dictionary plus every HSK word, and compounds jieba invents that are
-not in the lexicon are split back into dictionary words. pypinyin gives tone-marked
-pinyin, CC-CEDICT the glosses (the entry whose reading matches the context wins), the HSK
-3.0 list the level. Each line is translated by the LLM and embedded for search.
+**Analysis.** OpenCC normalises to Simplified, jieba segments with a slang dictionary, and
+compounds jieba invents that are not in the lexicon are split back into dictionary words.
+pypinyin gives tone-marked pinyin and CC-CEDICT the translations (the entry whose reading
+matches the context wins). The dictionary is a file in the image that is read while a clip
+is analysed: the database only holds the words that occur in your clips, with their
+translations. Each line is translated by the LLM and embedded for grammar retrieval.
 
 **Grammar explanations.** 83 Markdown grammar points (61 standard, 22 colloquial/internet
 usages such as 绝了, 饿死了, yyds, 躺平) are chunked and stored with embeddings in
@@ -124,14 +127,16 @@ must cite sources by number; answers that cite nothing valid are discarded, and 
 nothing relevant is retrieved the app says so instead of generating. Explanations are
 cached per (user, sentence hash, model).
 
-**Study.** Clicking a word shows pinyin, gloss and level, and adds a card (the sentence
-with the word highlighted, the translation and an MP3 snippet cut from the clip with
-300 ms padding) or marks the word known/ignored. Words are coloured by state (new,
-learning, known). Reviews use FSRS (`py-fsrs`), with interval previews on each button,
-Space to reveal and 1–4 to grade. The vocabulary screen filters by state and bulk-marks
-everything up to an HSK level as known. Search finds sentences containing a word,
-sentences similar to a given one, or free-text semantic matches across your clips.
-Exports: Anki `.apkg` (genanki, with audio, stable note IDs so re-imports update) and CSV.
+**Study.** Clicking a word shows its pinyin and translation, and adds a card (the
+sentence with the word highlighted, the translation and an MP3 snippet cut from the clip
+with 300 ms padding) or marks the word as ignored. The Vocabulary page deals every new
+word from your clips as a flashcard: click or press Space to flip it, → when you know
+it, ← when you don't. Missed words get a star and are shuffled back in; the star goes
+away when you get the word right, or when you click it. Words are coloured by state
+(new, learning, known). Reviews use FSRS (`py-fsrs`), with interval previews on each
+button, Space to reveal and 1–4 to grade; every card is listed below the review. "Copy
+transcript" copies a clip's plain Chinese text, one line per sentence. Exports: Anki
+`.apkg` (genanki, with audio, stable note IDs so re-imports update) and CSV.
 
 **Accounts.** Email and password (argon2id), short-lived JWT access tokens and rotating
 refresh tokens in an httpOnly, SameSite=strict cookie. Every query is scoped to the user.
@@ -146,7 +151,7 @@ flowchart LR
   A --> P[(Postgres 16<br/>+ pgvector)]
   A --> R[(Redis)]
   A --> S
-  A -->|explain, query embeddings| L[LLM / embeddings<br/>OpenAI-compatible or Ollama]
+  A -->|explain| L[LLM / embeddings<br/>OpenAI-compatible or Ollama]
   R -->|arq queue| K[worker]
   K --> P
   K --> S
@@ -170,7 +175,7 @@ backend/
   app/providers    ASR, OCR, LLM, embeddings, object storage, behind protocols
   app/models       SQLAlchemy 2 models;  alembic/ migrations
   app/workers      arq worker settings, queue helpers
-  app/seed         reference data, grammar KB and demo seeding
+  app/seed         grammar KB and demo seeding
   app/resources    grammar KB (Markdown), slang dictionary, demo clip
   evals/           evaluation harness
 frontend/          React 19 + TypeScript + Vite + Tailwind; e2e/ Playwright
@@ -183,12 +188,12 @@ request ID, cursor pagination, OpenAPI at `/api/v1/docs`):
 
 | Area | Endpoints |
 | --- | --- |
-| Auth | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`; `GET/PATCH /auth/me` |
+| Auth | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout`; `GET /auth/me` |
 | Clips | `POST /clips` (multipart, 202), `GET /clips`, `GET/DELETE /clips/{id}`, `POST /clips/{id}/retry` |
-| Transcript | `GET /clips/{id}/transcript`, `GET /clips/{id}/analysis`, `PATCH /segments/{id}`, `GET /dictionary/{word}` |
-| Grammar, search | `POST /sentences/{id}/explain`, `GET /search?word=…\|similar_to=…\|q=…` |
+| Transcript | `GET /clips/{id}/transcript`, `GET /clips/{id}/analysis`, `PATCH /segments/{id}` |
+| Grammar | `POST /sentences/{id}/explain` |
 | Cards, reviews | `POST/GET /cards`, `DELETE /cards/{id}`, `GET /reviews/due`, `POST /reviews/{card_id}` |
-| Vocabulary | `GET /vocab`, `PATCH /vocab/{word}`, `POST /vocab/bulk` |
+| Word states | `GET /vocab/new`, `PATCH /vocab/{word}` (words from your clips only) |
 | Export | `GET /export/anki`, `GET /export/csv` |
 | Ops | `GET /healthz`, `/readyz`, `/metrics` (Prometheus), `GET /api/v1/internal/queue` (cluster-only) |
 
@@ -241,9 +246,9 @@ app refuses to start with the development JWT secret or wildcard CORS.
 | `CLIPZH_MODEL_CACHE_DIR` | unset | where model weights are cached |
 | `CLIPZH_LLM_PROVIDER`, `_BASE_URL`, `_MODEL`, `_API_KEY` | `openai`, OpenAI URL, `gpt-4o-mini` | translation and explanations (`openai` means any OpenAI-compatible API; also `ollama`, `fake`) |
 | `CLIPZH_EMBEDDING_PROVIDER`, `_MODEL`, `_BASE_URL`, `_API_KEY` | `sentence_transformers`, `BAAI/bge-m3` | `openai`, `ollama`, `fake` also available; vectors are 1024-d |
-| `CLIPZH_API_LOCAL_EMBEDDER` | `false` | load sentence-transformers in the API for free-text search |
+| `CLIPZH_API_LOCAL_EMBEDDER` | `false` | load sentence-transformers in the API, to explain sentences without a stored vector |
 | `CLIPZH_RETRIEVAL_MIN_SCORE`, `_MIN_DENSE` | `0.3`, `0.6` | grammar retrieval cut-offs (below them the app abstains) |
-| `CLIPZH_JIEBA_USER_DICT`, `CLIPZH_CEDICT_PATH`, `CLIPZH_HSK_URL` | bundled | reference data overrides |
+| `CLIPZH_JIEBA_USER_DICT`, `CLIPZH_CEDICT_PATH` | bundled | reference data overrides |
 | `CLIPZH_DEMO_EMAIL`, `CLIPZH_DEMO_PASSWORD` | `demo@clipzh.app`, unset | demo account (skipped without a password) |
 | `CLIPZH_LOG_LEVEL`, `CLIPZH_LOG_JSON` | `INFO`, `true` | structured JSON logs with request IDs |
 
@@ -329,8 +334,8 @@ what brings the final transcript close to the OCR figure.
   makes "nothing relevant" a first-class answer instead of a hallucinated explanation.
 - **Citations are enforced, not requested.** An LLM answer that cites no valid source is
   dropped and replaced by the "no matching grammar note" message.
-- **Models in workers only.** The API stays small and fast to scale; it reads stored
-  vectors for "similar to" search and calls a hosted or Ollama embedder for free text.
+- **Models in workers only.** The API stays small and fast to scale; it reads the
+  vectors workers stored with each sentence.
 - **arq + KEDA on a custom metric.** arq stores its queue as a sorted set, which KEDA's
   Redis list scaler can't read, so the API exposes the queue depth for KEDA's metrics-api
   scaler (and Prometheus).
@@ -357,7 +362,5 @@ what brings the final transcript close to the OCR figure.
 
 ## Data and licences
 
-CC-CEDICT (CC BY-SA 4.0, via `pycccedict`), HSK 3.0 word list from
-[drkameleon/complete-hsk-vocabulary](https://github.com/drkameleon/complete-hsk-vocabulary)
-(MIT). The grammar notes in `backend/app/resources/grammar_kb` were written for this
-project.
+CC-CEDICT (CC BY-SA 4.0, via `pycccedict`). The grammar notes in
+`backend/app/resources/grammar_kb` were written for this project.

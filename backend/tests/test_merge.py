@@ -4,7 +4,7 @@ from app.providers.asr import AsrSegment
 from app.providers.ocr import OcrLine
 from app.services.merge import combine, merge
 from app.services.ocr_track import OcrSegment, frame_text, is_subtitle_line, track
-from app.services.textnorm import cer, normalize, similarity, to_traditional
+from app.services.textnorm import cer, normalize, similarity
 
 SUB_BOX = (0.3, 0.6, 0.7, 0.75)
 
@@ -16,7 +16,6 @@ def line(text: str, score: float = 0.95, box=SUB_BOX) -> OcrLine:
 def test_normalize_traditional_and_fullwidth() -> None:
     assert normalize("這家店真的絕了!") == "这家店真的绝了！"
     assert normalize("  ＡＢＣ  你好  ") == "ABC 你好"
-    assert to_traditional("这家店") == "這家店"
 
 
 def test_similarity_and_cer() -> None:

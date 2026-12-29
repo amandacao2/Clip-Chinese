@@ -61,28 +61,27 @@ class ReviewOut(BaseModel):
     next_due: datetime
 
 
+class NewWord(BaseModel):
+    word: str
+    pinyin: str
+    definition: str
+    state: VocabState
+    starred: bool
+
+
 class VocabOut(BaseModel):
     word: str
     state: VocabState
-    hsk_level: int | None
+    starred: bool
     updated_at: datetime
 
 
 class VocabPatch(BaseModel):
-    state: VocabState
-
-
-class VocabBulk(BaseModel):
-    state: VocabState = VocabState.known
-    hsk_max_level: int | None = Field(default=None, ge=1, le=7)
-    words: list[str] | None = Field(default=None, max_length=5000)
+    state: VocabState | None = None
+    starred: bool | None = None
 
     @model_validator(mode="after")
-    def _one_of(self) -> "VocabBulk":
-        if (self.hsk_max_level is None) == (self.words is None):
-            raise ValueError("Pass exactly one of hsk_max_level or words")
+    def _not_empty(self) -> "VocabPatch":
+        if self.state is None and self.starred is None:
+            raise ValueError("Pass state, starred or both")
         return self
-
-
-class VocabBulkOut(BaseModel):
-    updated: int

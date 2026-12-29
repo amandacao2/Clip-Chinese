@@ -17,10 +17,8 @@ from app.core.logging import get_logger
 from app.core.pagination import decode_cursor, encode_cursor
 from app.models import Card, Clip, ReviewLog, Segment, User, Vocab, VocabState
 from app.providers.storage import ObjectStorage
-from app.repositories.dictionary import DictionaryRepository
 from app.schemas.cards import CardCreate, CardOut, DueCard, DueOut
 from app.services import srs
-from app.services.dictionary import definitions_for
 from app.services.media import MediaError, cut_audio
 
 log = get_logger(__name__)
@@ -91,7 +89,6 @@ class CardService:
             raise ConflictError(
                 "A card for this word and sentence already exists", extra={"card_id": str(existing)}
             )
-        defs = await definitions_for(DictionaryRepository(self.s), {tok.word: tok.pinyin})
         clip = await self.s.get(Clip, seg.clip_id)
         now = datetime.now(UTC)
         fsrs_state = srs.new_card(now)
@@ -100,7 +97,7 @@ class CardService:
             user_id=user.id,
             word=tok.word,
             pinyin=tok.pinyin,
-            definition=defs.get(tok.word, ""),
+            definition=tok.definition,
             sentence=seg.text,
             highlight_start=tok.char_start,
             highlight_end=tok.char_start + len(tok.word),

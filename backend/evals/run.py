@@ -114,7 +114,7 @@ async def eval_retrieval(settings: Settings) -> dict[str, Any]:
     rows: list[dict[str, Any]] = []
     try:
         async with sm() as s:
-            segmenter = await get_segmenter(s, settings.jieba_user_dict)
+            segmenter = await get_segmenter(settings)
             await seed_grammar(s, embedder, segmenter)
             retriever = Retriever(
                 s, embedder, segmenter, settings.retrieval_min_score, settings.retrieval_min_dense
