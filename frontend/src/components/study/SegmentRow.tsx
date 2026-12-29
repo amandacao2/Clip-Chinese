@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Link } from "react-router-dom";
 import type { Segment } from "@/api/types";
 import { useEditSegment } from "@/api/hooks";
 import { errorMessage, formatMs } from "@/lib/format";
@@ -27,12 +26,12 @@ export function SegmentRow({
 }: Props) {
   const [openToken, setOpenToken] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState(segment.display_text);
+  const [draft, setDraft] = useState(segment.text);
   const edit = useEditSegment(clipId);
 
   const save = () => {
     const text = draft.trim();
-    if (!text || text === segment.display_text) {
+    if (!text || text === segment.text) {
       setEditing(false);
       return;
     }
@@ -93,7 +92,7 @@ export function SegmentRow({
                 type="button"
                 onClick={() => {
                   setEditing(false);
-                  setDraft(segment.display_text);
+                  setDraft(segment.text);
                 }}
                 className="rounded px-2 text-sm text-slate-500"
               >
@@ -102,7 +101,7 @@ export function SegmentRow({
             </form>
           ) : (
             <p className="flex flex-wrap items-end text-xl leading-relaxed" lang="zh">
-              {segment.tokens.length === 0 && <span>{segment.display_text}</span>}
+              {segment.tokens.length === 0 && <span>{segment.text}</span>}
               {segment.tokens.map((t) =>
                 t.is_word ? (
                   <span key={t.idx} className="relative inline-flex flex-col items-center">
@@ -116,7 +115,7 @@ export function SegmentRow({
                       }}
                       className={`rounded px-0.5 ${tokenClass(t)}`}
                     >
-                      {t.display}
+                      {t.word}
                     </button>
                     {openToken === t.idx && (
                       <WordPopover
@@ -130,7 +129,7 @@ export function SegmentRow({
                   </span>
                 ) : (
                   <span key={t.idx} className="text-slate-500">
-                    {t.display}
+                    {t.word}
                   </span>
                 ),
               )}
@@ -154,9 +153,6 @@ export function SegmentRow({
             >
               Edit
             </button>
-            <Link to={`/search?similar_to=${segment.id}`} className="hover:text-slate-900">
-              Similar sentences
-            </Link>
             <span
               className="ml-auto"
               title={`ASR: ${segment.asr_text ?? "—"}\nOCR: ${segment.ocr_text ?? "—"}`}

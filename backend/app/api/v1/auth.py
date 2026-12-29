@@ -7,7 +7,7 @@ from fastapi import APIRouter, Cookie, Depends, Response, status
 from app.api.deps import CurrentUser, SessionDep, SettingsDep, rate_limited
 from app.core.config import Settings
 from app.core.errors import UnauthorizedError
-from app.schemas.auth import LoginIn, RefreshIn, RegisterIn, TokenOut, UserOut, UserPatch
+from app.schemas.auth import LoginIn, RefreshIn, RegisterIn, TokenOut, UserOut
 from app.services.auth import AuthService, TokenPair
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -81,12 +81,4 @@ async def logout(
 
 @router.get("/me", response_model=UserOut)
 async def me(user: CurrentUser) -> UserOut:
-    return UserOut.model_validate(user)
-
-
-@router.patch("/me", response_model=UserOut)
-async def update_me(
-    body: UserPatch, user: CurrentUser, session: SessionDep, settings: SettingsDep
-) -> UserOut:
-    user = await AuthService(session, settings).update_prefs(user, body.script_pref)
     return UserOut.model_validate(user)

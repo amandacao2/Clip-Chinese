@@ -23,11 +23,6 @@ def to_simplified(text: str) -> str:
     return str(_cc("t2s").convert(text))
 
 
-def to_traditional(text: str) -> str:
-    # Character-level conversion keeps string length (and therefore token offsets) stable.
-    return str(_cc("s2t").convert(text))
-
-
 def normalize(text: str) -> str:
     """NFKC (full-width ASCII → half-width), collapse whitespace, Simplified script."""
     text = unicodedata.normalize("NFKC", text)

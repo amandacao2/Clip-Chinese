@@ -1,7 +1,7 @@
 # Evaluation harness
 
 ```bash
-# Postgres with reference data seeded (`python -m app.seed reference`), plus
+# A migrated Postgres (`alembic upgrade head`), plus
 # espeak-ng, ffmpeg, tesseract-ocr + tesseract-ocr-chi-sim and a CJK font.
 uv sync --extra asr
 uv run python -m evals.run --check                 # faster-whisper + Tesseract + retrieval

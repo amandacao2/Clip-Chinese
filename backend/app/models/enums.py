@@ -33,8 +33,3 @@ class VocabState(StrEnum):
     learning = "learning"
     known = "known"
     ignored = "ignored"
-
-
-class ScriptPref(StrEnum):
-    simplified = "simplified"
-    traditional = "traditional"

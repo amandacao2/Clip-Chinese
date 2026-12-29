@@ -4,9 +4,7 @@ export function token(over: Partial<Token> = {}): Token {
   return {
     idx: 0,
     word: "火锅",
-    display: "火锅",
     pinyin: "huǒ guō",
-    hsk_level: 5,
     is_word: true,
     char_start: 0,
     definition: "hot pot",
@@ -22,7 +20,6 @@ export function segment(over: Partial<Segment> = {}): Segment {
     start_ms: 0,
     end_ms: 2000,
     text: "吃火锅。",
-    display_text: "吃火锅。",
     source: "merged",
     confidence: 0.92,
     asr_text: "吃火锅",
@@ -33,13 +30,11 @@ export function segment(over: Partial<Segment> = {}): Segment {
       token({
         idx: 0,
         word: "吃",
-        display: "吃",
         pinyin: "chī",
-        hsk_level: 1,
         vocab_state: "known",
       }),
       token({ idx: 1, char_start: 1 }),
-      token({ idx: 2, word: "。", display: "。", pinyin: "", is_word: false, hsk_level: null }),
+      token({ idx: 2, word: "。", pinyin: "", is_word: false }),
     ],
     ...over,
   };

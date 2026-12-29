@@ -56,7 +56,6 @@ async def test_register_login_me(client: AsyncClient) -> None:
     me = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {token}"})
     assert me.status_code == 200
     assert me.json()["email"] == "a@example.com"
-    assert me.json()["script_pref"] == "simplified"
 
 
 async def test_duplicate_email_conflict(client: AsyncClient) -> None:
@@ -122,17 +121,6 @@ async def test_refresh_via_cookie_and_logout(client: AsyncClient) -> None:
     client.cookies.clear()
     resp = await client.post("/api/v1/auth/refresh", json={"refresh_token": token})
     assert resp.status_code == 401
-
-
-async def test_update_script_pref(client: AsyncClient) -> None:
-    from tests.helpers import register
-
-    headers = await register(client, "p@example.com")
-    resp = await client.patch(
-        "/api/v1/auth/me", json={"script_pref": "traditional"}, headers=headers
-    )
-    assert resp.status_code == 200
-    assert resp.json()["script_pref"] == "traditional"
 
 
 async def test_auth_rate_limited(settings, app_state) -> None:

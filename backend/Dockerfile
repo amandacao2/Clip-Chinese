@@ -11,14 +11,8 @@
 ARG UBUNTU_IMAGE=ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391
 ARG CUDA_IMAGE=nvidia/cuda:12.6.3-cudnn-runtime-ubuntu24.04@sha256:8aef630a54bc5c5146ae5ce68e6af5caa3df0fb690bb91544175c91f307e4356
 ARG UV_IMAGE=astral/uv:0.11.32@sha256:df4cae8f3a96d175e2e5f992e597550000edbe78fdc2594d5cd8de1a217f504c
-ARG HSK_URL=https://raw.githubusercontent.com/drkameleon/complete-hsk-vocabulary/main/complete.min.json
 
 FROM ${UV_IMAGE} AS uv
-
-# HSK 3.0 word list (MIT), fetched at build time so seeding works offline.
-FROM scratch AS reference-data
-ARG HSK_URL
-ADD ${HSK_URL} /cache/hsk_complete.min.json
 
 # ---------------------------------------------------------------- shared base layers
 # Dependencies are installed directly in the final stages, with uv and the project files
@@ -30,7 +24,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PATH=/opt/venv/bin:$PATH \
     CLIPZH_TMP_DIR=/tmp/clipzh \
-    CLIPZH_CACHE_DIR=/opt/clipzh/cache \
     CLIPZH_MODEL_CACHE_DIR=/models
 # Ubuntu's ffmpeg depends on SDL (for ffplay), which pulls in Mesa's GPU drivers and LLVM.
 # Those ~190 MB are only loaded to draw on a screen, so they are dropped.
@@ -68,7 +61,6 @@ RUN --mount=from=uv,source=/uv,target=/build/uv \
     --mount=type=secret,id=extra_ca \
     sh /build/with-extra-ca /build/uv sync --project /build/src \
       --frozen --no-dev --no-editable
-COPY --from=reference-data --chmod=0755 /cache /opt/clipzh/cache
 COPY alembic.ini ./
 COPY alembic ./alembic
 USER 10001
@@ -118,7 +110,6 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH=/opt/venv/bin:$PATH \
     HOME=/tmp/clipzh \
     CLIPZH_TMP_DIR=/tmp/clipzh \
-    CLIPZH_CACHE_DIR=/opt/clipzh/cache \
     CLIPZH_MODEL_CACHE_DIR=/models \
     CLIPZH_DEVICE=cuda \
     PADDLE_PDX_CACHE_HOME=/models/paddlex

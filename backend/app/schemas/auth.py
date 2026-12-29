@@ -3,7 +3,6 @@ from datetime import datetime
 
 from pydantic import BaseModel, EmailStr, Field
 
-from app.models.enums import ScriptPref
 from app.schemas.common import ApiModel
 
 
@@ -31,9 +30,4 @@ class TokenOut(BaseModel):
 class UserOut(ApiModel):
     id: uuid.UUID
     email: str
-    script_pref: ScriptPref
     created_at: datetime
-
-
-class UserPatch(BaseModel):
-    script_pref: ScriptPref | None = None

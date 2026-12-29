@@ -25,12 +25,6 @@ export function Layout() {
             <NavLink to="/review" className={link}>
               Review{due.data?.due_count ? ` (${due.data.due_count})` : ""}
             </NavLink>
-            <NavLink to="/vocab" className={link}>
-              Vocabulary
-            </NavLink>
-            <NavLink to="/search" className={link}>
-              Search
-            </NavLink>
           </nav>
           <div className="ml-auto flex items-center gap-3 text-sm text-slate-500">
             <span className="hidden sm:inline">{me.data?.email}</span>

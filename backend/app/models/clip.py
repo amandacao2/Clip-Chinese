@@ -13,7 +13,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Integer,
-    SmallInteger,
     String,
     Text,
     UniqueConstraint,
@@ -132,6 +131,6 @@ class Token(UUIDPk, Base):
     idx: Mapped[int] = mapped_column(Integer)
     word: Mapped[str] = mapped_column(String(64))
     pinyin: Mapped[str] = mapped_column(String(255), default="")
-    hsk_level: Mapped[int | None] = mapped_column(SmallInteger)
+    definition: Mapped[str] = mapped_column(Text, default="", server_default="")
     is_word: Mapped[bool] = mapped_column(Boolean, default=True)
     char_start: Mapped[int] = mapped_column(Integer)

@@ -47,7 +47,6 @@ async def test_transcript_has_tokens_pinyin_definitions(
     resp = await client.get(f"/api/v1/clips/{clip_id}/transcript", headers=h)
     assert resp.status_code == 200
     t = resp.json()
-    assert t["script"] == "simplified"
     first = t["segments"][0]
     assert first["text"] == "你好，今天我们去吃火锅吧。"
     assert first["translation"] == "[EN] 你好，今天我们去吃火锅吧。"
@@ -55,17 +54,10 @@ async def test_transcript_has_tokens_pinyin_definitions(
     by_word = {tok["word"]: tok for tok in first["tokens"]}
     assert by_word["火锅"]["pinyin"] == "huǒ guō"
     assert "hotpot" in by_word["火锅"]["definition"].lower()
-    assert by_word["今天"]["hsk_level"] == 1
     assert by_word["，"]["is_word"] is False
     # Offsets reconstruct the sentence
     text = first["text"]
     assert all(text[tok["char_start"] :].startswith(tok["word"]) for tok in first["tokens"])
-    # Traditional display
-    trad = (
-        await client.get(f"/api/v1/clips/{clip_id}/transcript?script=traditional", headers=h)
-    ).json()
-    assert trad["segments"][1]["display_text"].startswith("我已經餓死了")
-    assert trad["segments"][1]["text"].startswith("我已经饿死了")
 
 
 async def test_analysis_stats_follow_vocab_states(
@@ -76,7 +68,6 @@ async def test_analysis_stats_follow_vocab_states(
     a = (await client.get(f"/api/v1/clips/{clip_id}/analysis", headers=h)).json()
     assert a["total_words"] > 10
     assert a["known_pct"] == 0.0
-    assert sum(a["hsk_distribution"].values()) == a["unique_words"]
     top = [w["word"] for w in a["top_unknown"]]
     assert top
     assert all(w["score"] > 0 for w in a["top_unknown"])
@@ -144,13 +135,3 @@ async def test_segment_edit_isolation_and_validation(
     assert (await client.get(f"/api/v1/clips/{clip_id}/transcript", headers=b)).status_code == 404
     assert (await client.get(f"/api/v1/clips/{clip_id}/analysis", headers=b)).status_code == 404
     assert isinstance(Clip, type)
-
-
-async def test_dictionary_lookup(client: AsyncClient) -> None:
-    h = await register(client)
-    resp = await client.get("/api/v1/dictionary/銀行", headers=h)
-    assert resp.status_code == 200
-    d = resp.json()
-    assert d["word"] == "银行"
-    assert d["vocab_state"] == "unknown"
-    assert any(e["pinyin"] == "yín háng" for e in d["entries"])

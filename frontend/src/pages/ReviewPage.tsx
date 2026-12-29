@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { DueCard, Rating } from "@/api/types";
 import { keys, useDue, useReview } from "@/api/hooks";
+import { CardDeck } from "@/components/study/CardDeck";
 import { errorMessage } from "@/lib/format";
 
 const RATINGS: { rating: Rating; key: string; label: string; cls: string }[] = [
@@ -30,7 +31,12 @@ export function ReviewPage() {
   if (due.isLoading) return <p className="text-slate-500">Loading…</p>;
   if (!due.data) return <p className="text-red-600">{errorMessage(due.error)}</p>;
   // Snapshot the due list once so refetches don't reshuffle the session.
-  return <ReviewSession initial={due.data.cards} total={due.data.total} />;
+  return (
+    <>
+      <ReviewSession initial={due.data.cards} total={due.data.total} />
+      <CardDeck />
+    </>
+  );
 }
 
 function ReviewSession({ initial, total }: { initial: DueCard[]; total: number }) {
@@ -86,6 +92,8 @@ function ReviewSession({ initial, total }: { initial: DueCard[]; total: number }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // Space and Enter keep working on the buttons of the card list below.
+      if (e.target instanceof Element && e.target.closest("[data-card-deck]")) return;
       if (e.key === " " || e.key === "Enter") {
         e.preventDefault();
         if (!revealed) reveal();

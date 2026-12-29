@@ -63,7 +63,7 @@ clean: .env ## Free disk space: Docker's build cache and replaced images (keeps 
 logs: ## Follow api and worker logs
 	$(COMPOSE) logs -f api worker
 
-seed: ## Re-run seeding (reference data, grammar KB, demo account)
+seed: ## Re-run seeding (grammar KB, demo account)
 	$(COMPOSE) run --rm seed
 
 e2e: ## Playwright end-to-end test against the running stack

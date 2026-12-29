@@ -9,7 +9,6 @@ export type ClipStage =
   | "done"
   | "failed";
 export type VocabState = "unknown" | "learning" | "known" | "ignored";
-export type Script = "simplified" | "traditional";
 export type Rating = "again" | "hard" | "good" | "easy";
 
 export interface Page<T> {
@@ -20,7 +19,6 @@ export interface Page<T> {
 export interface User {
   id: string;
   email: string;
-  script_pref: Script;
   created_at: string;
 }
 
@@ -62,9 +60,7 @@ export interface ClipAccepted {
 export interface Token {
   idx: number;
   word: string;
-  display: string;
   pinyin: string;
-  hsk_level: number | null;
   is_word: boolean;
   char_start: number;
   definition: string;
@@ -77,7 +73,6 @@ export interface Segment {
   start_ms: number;
   end_ms: number;
   text: string;
-  display_text: string;
   source: "asr" | "ocr" | "merged" | "user";
   confidence: number;
   asr_text: string | null;
@@ -89,7 +84,6 @@ export interface Segment {
 
 export interface Transcript {
   clip_id: string;
-  script: Script;
   segments: Segment[];
 }
 
@@ -97,7 +91,6 @@ export interface WordStat {
   word: string;
   pinyin: string;
   definition: string;
-  hsk_level: number | null;
   count: number;
   score: number;
 }
@@ -107,7 +100,6 @@ export interface ClipAnalysis {
   total_words: number;
   unique_words: number;
   known_pct: number;
-  hsk_distribution: Record<string, number>;
   top_unknown: WordStat[];
 }
 
@@ -164,18 +156,7 @@ export interface DueResponse {
 export interface VocabEntry {
   word: string;
   state: VocabState;
-  hsk_level: number | null;
   updated_at: string;
-}
-
-export interface SearchHit {
-  segment_id: string;
-  clip_id: string;
-  clip_title: string;
-  text: string;
-  translation: string | null;
-  start_ms: number;
-  score: number | null;
 }
 
 export interface Problem {

@@ -80,8 +80,8 @@ jobs:
           path: ${{ github.workspace }}/.models
           key: whisper-small-v1
       - run: uv sync --frozen --extra asr
-      - name: Migrate and seed reference data
-        run: uv run alembic upgrade head && uv run python -m app.seed reference
+      - name: Migrate
+        run: uv run alembic upgrade head
       - name: Run evaluations (CER for ASR/OCR/merged, grammar retrieval hit@k)
         run: uv run python -m evals.run --check
       - name: Publish results

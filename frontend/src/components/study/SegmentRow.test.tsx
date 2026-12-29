@@ -41,7 +41,6 @@ describe("SegmentRow", () => {
     await userEvent.click(screen.getByRole("button", { name: "火锅" }));
     const dialog = screen.getByRole("dialog", { name: "Word 火锅" });
     expect(dialog).toHaveTextContent("hot pot");
-    expect(dialog).toHaveTextContent("HSK 5");
     await userEvent.click(screen.getByRole("button", { name: "Add card" }));
     await screen.findByRole("button", { name: "Card added" });
     expect(calls.find((c) => c.method === "POST")?.body).toEqual({
@@ -54,13 +53,23 @@ describe("SegmentRow", () => {
     const { calls } = mockApi({ "PATCH /vocab/火锅": () => ({ word: "火锅", state: "known" }) });
     renderRow();
     await userEvent.click(screen.getByRole("button", { name: "火锅" }));
-    await userEvent.click(screen.getByRole("button", { name: "Known" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark as known" }));
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
-    expect(
-      calls.some((c) => c.method === "PATCH" && c.url.endsWith(encodeURIComponent("火锅"))),
-    ).toBe(true);
+    const patch = calls.find((c) => c.method === "PATCH");
+    expect(patch?.url.endsWith(encodeURIComponent("火锅"))).toBe(true);
+    expect(patch?.body).toEqual({ state: "known" });
+  });
+
+  it("unmarks a known word", async () => {
+    const { calls } = mockApi({ "PATCH /vocab/吃": () => ({ word: "吃", state: "unknown" }) });
+    renderRow();
+    await userEvent.click(screen.getByRole("button", { name: "吃" }));
+    await userEvent.click(screen.getByRole("button", { name: "Mark as not known" }));
+    await waitFor(() => {
+      expect(calls.find((c) => c.method === "PATCH")?.body).toEqual({ state: "unknown" });
+    });
   });
 
   it("edits the segment text", async () => {

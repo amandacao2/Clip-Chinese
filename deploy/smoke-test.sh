@@ -50,7 +50,7 @@ done
 
 step "transcript"
 TRANSCRIPT=$(curl -fsS "$API/clips/$CLIP_ID/transcript" "${AUTH[@]}")
-echo "$TRANSCRIPT" | json '"\n".join(s["display_text"] for s in d["segments"])'
+echo "$TRANSCRIPT" | json '"\n".join(s["text"] for s in d["segments"])'
 SEGMENT=$(echo "$TRANSCRIPT" | json 'd["segments"][0]["id"]')
 TOKEN_IDX=$(echo "$TRANSCRIPT" | json '[t["idx"] for t in d["segments"][0]["tokens"] if t["is_word"]][0]')
 

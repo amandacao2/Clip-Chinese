@@ -28,6 +28,18 @@ test("upload a clip, make a card from the transcript and review it", async ({ pa
   await expect(popover.getByRole("button", { name: "Card added" })).toBeVisible();
   await page.keyboard.press("Escape");
 
+  // Mark another word as known by hand.
+  const next = segments.first().locator('[data-testid="token"][data-state="unknown"]').first();
+  const known = (await next.textContent()) ?? "";
+  await next.click();
+  await page.getByRole("button", { name: "Mark as known", exact: true }).click();
+  await expect(
+    segments.first().locator('[data-state="known"]').filter({ hasText: known }).first(),
+  ).toBeVisible();
+
+  await page.getByRole("button", { name: "Copy transcript" }).click();
+  await expect(page.getByRole("button", { name: "Copied" })).toBeVisible();
+
   await page.getByRole("link", { name: /^Review/ }).click();
   const card = page.getByTestId("review-card");
   await expect(card.locator("mark")).toHaveText(text);
@@ -36,6 +48,6 @@ test("upload a clip, make a card from the transcript and review it", async ({ pa
   await page.keyboard.press("3");
   await expect(page.getByText("Done! 1 reviews.")).toBeVisible();
 
-  await page.getByRole("link", { name: "Vocabulary" }).click();
-  await expect(page.getByTestId("vocab-word").filter({ hasText: text })).toBeVisible();
+  await page.getByRole("button", { name: /All cards/ }).click();
+  await expect(page.getByTestId("card-row").filter({ hasText: text })).toBeVisible();
 });

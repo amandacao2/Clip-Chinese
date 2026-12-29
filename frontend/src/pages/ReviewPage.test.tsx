@@ -67,4 +67,27 @@ describe("ReviewPage", () => {
     renderWithProviders(<ReviewPage />);
     expect(await screen.findByText("Nothing due right now.")).toBeInTheDocument();
   });
+
+  it("lists and deletes cards below the review without giving the answer away", async () => {
+    const { calls } = mockApi({
+      "GET /reviews/due": () => ({ due_count: 1, total: 1, cards: [dueCard()] }),
+      "GET /cards": () => ({ items: [dueCard()], next_cursor: null }),
+      "DELETE /cards/card-1": () => new Response(null, { status: 204 }),
+    });
+    renderWithProviders(<ReviewPage />);
+    await screen.findByTestId("review-card");
+    expect(screen.queryByText("hot pot")).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /All cards/ }));
+    expect(await screen.findByTestId("card-row")).toHaveTextContent("hot pot");
+    expect(screen.getByRole("button", { name: "Export Anki deck" })).toBeInTheDocument();
+
+    // Enter on a list button presses that button, not "Show answer".
+    screen.getByRole("button", { name: "Delete card 火锅" }).focus();
+    await userEvent.keyboard("{Enter}");
+    await waitFor(() => {
+      expect(calls.some((c) => c.method === "DELETE")).toBe(true);
+    });
+    expect(screen.getByRole("button", { name: /Show answer/ })).toBeInTheDocument();
+  });
 });

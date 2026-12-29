@@ -1,11 +1,10 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, ForeignKey, String
+from sqlalchemy import DateTime, ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base, Timestamps, UUIDPk
-from app.models.enums import ScriptPref
 
 
 class User(UUIDPk, Timestamps, Base):
@@ -13,9 +12,6 @@ class User(UUIDPk, Timestamps, Base):
 
     email: Mapped[str] = mapped_column(String(320), unique=True)
     password_hash: Mapped[str] = mapped_column(String(255))
-    script_pref: Mapped[ScriptPref] = mapped_column(
-        Enum(ScriptPref, name="script_pref"), default=ScriptPref.simplified
-    )
 
 
 class RefreshToken(UUIDPk, Timestamps, Base):

@@ -9,13 +9,13 @@ from pathlib import Path
 import pytest
 from app.core.config import Settings
 from app.core.state import AppState
-from app.models import Card
+from app.models import Card, Vocab
 from app.providers.asr import FakeAsr
 from app.services import pipeline
 from app.workers.context import WorkerContext
 from app.workers.providers import load_providers
 from httpx import AsyncClient
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from tests.helpers import register
 
@@ -42,6 +42,16 @@ async def setup_clip(client: AsyncClient, wctx: WorkerContext, media: Path, h: d
         == "done"
     )
     return (await client.get(f"/api/v1/clips/{cid}/transcript", headers=h)).json()["segments"]
+
+
+async def word_states(client: AsyncClient, clip_id: str, h: dict) -> dict[str, str]:
+    t = (await client.get(f"/api/v1/clips/{clip_id}/transcript", headers=h)).json()
+    return {
+        tok["word"]: tok["vocab_state"]
+        for s in t["segments"]
+        for tok in s["tokens"]
+        if tok["is_word"]
+    }
 
 
 def tok_idx(seg: dict, word: str) -> int:
@@ -72,8 +82,8 @@ async def test_create_card_with_audio_and_highlight(
     audio = await app_state.storage.get_bytes(row.audio_key)
     assert audio[:3] == b"ID3" or audio[:2] == b"\xff\xfb"
     # creating a card marks the word as learning
-    vocab = (await client.get("/api/v1/vocab?state=learning", headers=h)).json()
-    assert [v["word"] for v in vocab["items"]] == ["作业"]
+    states = await word_states(client, card["clip_id"], h)
+    assert [w for w, state in states.items() if state == "learning"] == ["作业"]
     # by word works too, and duplicates conflict
     dup = await client.post(
         "/api/v1/cards", headers=h, json={"segment_id": segs[0]["id"], "word": "作业"}
@@ -173,38 +183,35 @@ async def test_list_cards_pagination_and_delete(
     assert left[0]["audio_url"]
 
 
-async def test_vocab_states_and_bulk(
-    client: AsyncClient, wctx: WorkerContext, media_dir: Path
+async def test_mark_words_known_by_hand(
+    client: AsyncClient, wctx: WorkerContext, media_dir: Path, app_state: AppState
 ) -> None:
     h = await register(client)
-    segs = await setup_clip(client, wctx, media_dir, h)
+    await setup_clip(client, wctx, media_dir, h)
     clip_id = (await client.get("/api/v1/clips", headers=h)).json()["items"][0]["id"]
-    before = (await client.get(f"/api/v1/clips/{clip_id}/analysis", headers=h)).json()["known_pct"]
-    r = await client.post("/api/v1/vocab/bulk", headers=h, json={"hsk_max_level": 1})
+
+    async def known_pct() -> float:
+        r = await client.get(f"/api/v1/clips/{clip_id}/analysis", headers=h)
+        return r.json()["known_pct"]
+
+    assert set((await word_states(client, clip_id, h)).values()) == {"unknown"}
+    assert await known_pct() == 0
+    r = await client.patch("/api/v1/vocab/天气", headers=h, json={"state": "known"})
     assert r.status_code == 200
-    assert r.json()["updated"] > 10
-    after = (await client.get(f"/api/v1/clips/{clip_id}/analysis", headers=h)).json()["known_pct"]
-    assert after > before
-    v = await client.patch("/api/v1/vocab/天氣", headers=h, json={"state": "ignored"})
-    assert v.json() == {**v.json(), "word": "天气", "state": "ignored"}
-    t = (await client.get(f"/api/v1/clips/{clip_id}/transcript", headers=h)).json()
-    states = {tok["word"]: tok["vocab_state"] for s in t["segments"] for tok in s["tokens"]}
-    assert states["天气"] == "ignored"
-    assert states["今天"] == "known"
-    page = (await client.get("/api/v1/vocab?state=known&limit=5", headers=h)).json()
-    assert len(page["items"]) == 5
-    page2 = (
-        await client.get(
-            f"/api/v1/vocab?state=known&limit=5&cursor={page['next_cursor']}", headers=h
-        )
-    ).json()
-    assert not {x["word"] for x in page["items"]} & {x["word"] for x in page2["items"]}
-    assert (await client.post("/api/v1/vocab/bulk", headers=h, json={})).status_code == 422
-    r = await client.post(
-        "/api/v1/vocab/bulk", headers=h, json={"words": ["火锅", "吃"], "state": "learning"}
-    )
-    assert r.json()["updated"] == 2
-    assert segs
+    assert r.json() == {**r.json(), "word": "天气", "state": "known"}
+    states = await word_states(client, clip_id, h)
+    assert [w for w, state in states.items() if state == "known"] == ["天气"]
+    assert await known_pct() > 0
+    await client.patch("/api/v1/vocab/天气", headers=h, json={"state": "unknown"})
+    assert await known_pct() == 0
+
+    # Only words from the user's own clips can be stored.
+    other = await register(client, "b@example.com")
+    for headers, word in ((h, "蜘蛛"), (h, "。"), (other, "天气")):
+        r = await client.patch(f"/api/v1/vocab/{word}", headers=headers, json={"state": "known"})
+        assert r.status_code == 404
+    async with app_state.sessionmaker() as s:
+        assert list((await s.execute(select(Vocab.word))).scalars()) == ["天气"]
 
 
 async def test_export_csv_and_anki(

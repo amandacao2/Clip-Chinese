@@ -103,26 +103,18 @@ USER_TABLES = (
 
 @pytest.fixture(scope="session", autouse=True)
 async def reference_data(settings: Settings) -> None:
-    """CC-CEDICT (bundled, ~120k entries) and a small HSK sample, loaded once per session
-    before anything builds the process-wide segmenter."""
-    import json
-
+    """The grammar knowledge base, loaded once per session."""
     from app.db.session import make_engine, make_sessionmaker
-    from app.seed.reference import load_cedict, load_hsk, parse_hsk
-
-    engine = make_engine(settings)
-    sm = make_sessionmaker(engine)
-    async with sm() as s:
-        await load_cedict(s)
-    async with sm() as s:
-        data = json.loads((Path(__file__).parent / "data" / "hsk_sample.json").read_text())
-        await load_hsk(s, parse_hsk(data))
     from app.providers.embeddings import HashingEmbedder
     from app.services.grammar_kb import seed_grammar
     from app.services.nlp import get_segmenter
 
+    engine = make_engine(settings)
+    sm = make_sessionmaker(engine)
     async with sm() as s:
-        await seed_grammar(s, HashingEmbedder(settings.embedding_dim), await get_segmenter(s))
+        await seed_grammar(
+            s, HashingEmbedder(settings.embedding_dim), await get_segmenter(settings)
+        )
     await engine.dispose()
 
 

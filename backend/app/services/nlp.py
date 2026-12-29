@@ -1,5 +1,6 @@
 """Word segmentation and per-segment analysis."""
 
+import asyncio
 import importlib.resources
 import math
 import uuid
@@ -8,13 +9,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import Settings
 from app.core.logging import get_logger
-from app.models import DictionaryEntry, HskWord, Segment, Token
+from app.models import Segment, Token
 from app.providers.embeddings import EmbeddingProvider
 from app.providers.llm import LlmProvider
+from app.services.dictionary import Dictionary
 from app.services.pinyin_util import sentence_pinyin
 from app.services.textnorm import CJK_RE
 from app.services.translate import translate_lines
@@ -41,8 +44,8 @@ def _dict_words(path: str) -> set[str]:
 class Segmenter:
     """jieba tokenizer tuned for learners.
 
-    * the bundled slang dictionary, an optional user dictionary and the HSK list are
-      added so study vocabulary is kept whole;
+    * the bundled slang dictionary and an optional user dictionary are added so those
+      words are kept whole;
     * jieba compounds that are not dictionary entries (吃火锅, 别跟我) are split into
       the longest dictionary words they contain, so every token can be looked up.
     """
@@ -50,7 +53,6 @@ class Segmenter:
     def __init__(
         self,
         user_dict: str | None = None,
-        extra_words: list[str] | None = None,
         lexicon: set[str] | None = None,
     ) -> None:
         import logging
@@ -68,11 +70,8 @@ class Segmenter:
             custom |= _dict_words(user_dict)
         self.lexicon: set[str] = set()
         if lexicon:
-            self.lexicon = lexicon | custom | set(extra_words or [])
+            self.lexicon = lexicon | custom
         self._max_len = max((len(w) for w in self.lexicon), default=1)
-        for w in extra_words or []:
-            if len(w) > 1 and self._tok.FREQ.get(w, 0) == 0:
-                self._tok.add_word(w, freq=50)
         self._max_freq = max(self._tok.FREQ.values()) if self._tok.FREQ else 1
 
     def tokenize(self, text: str) -> list[Tok]:
@@ -106,41 +105,46 @@ class Segmenter:
 
 
 _segmenter: Segmenter | None = None
+_segmenter_lock = asyncio.Lock()
 
 
-async def get_segmenter(session: AsyncSession, user_dict: str | None = None) -> Segmenter:
-    """Process-wide segmenter (built once: loading jieba takes ~1 s)."""
+def _build_segmenter(settings: Settings) -> Segmenter:
+    lexicon = Dictionary(settings.cedict_path).headwords()
+    return Segmenter(settings.jieba_user_dict, lexicon)
+
+
+async def get_segmenter(settings: Settings) -> Segmenter:
+    """Process-wide segmenter (built once: loading jieba and the word list takes ~1 s)."""
     global _segmenter
-    if _segmenter is None:
-        hsk = list((await session.execute(select(HskWord.word))).scalars())
-        lexicon = set((await session.execute(select(DictionaryEntry.simplified))).scalars())
-        _segmenter = Segmenter(user_dict, hsk, lexicon | set(hsk))
-    return _segmenter
-
-
-async def hsk_levels(session: AsyncSession, words: set[str]) -> dict[str, int]:
-    if not words:
-        return {}
-    rows = await session.execute(select(HskWord.word, HskWord.level).where(HskWord.word.in_(words)))
-    return {w: int(lv) for w, lv in rows.all()}
+    async with _segmenter_lock:
+        if _segmenter is None:
+            _segmenter = await asyncio.to_thread(_build_segmenter, settings)
+        return _segmenter
 
 
 async def analyze_segments(
     session: AsyncSession,
     segments: list[Segment],
     segmenter: Segmenter,
+    dictionary: Dictionary,
     llm: LlmProvider | None,
     embedder: EmbeddingProvider | None = None,
 ) -> None:
-    """Tokenise, add pinyin + HSK levels, translate and embed (batched).
+    """Tokenise, add pinyin and word translations, translate and embed (batched).
     Replaces existing tokens."""
     if not segments:
         return
     ids = [s.id for s in segments]
     await session.execute(delete(Token).where(Token.segment_id.in_(ids)))
     tokenized = {s.id: segmenter.tokenize(s.text) for s in segments}
-    words = {t.word for toks in tokenized.values() for t in toks if t.is_word}
-    levels = await hsk_levels(session, words)
+    pinyin = {sid: sentence_pinyin([t.word for t in toks]) for sid, toks in tokenized.items()}
+    words = {
+        (t.word, pin)
+        for sid, toks in tokenized.items()
+        for t, pin in zip(toks, pinyin[sid], strict=True)
+        if t.is_word
+    }
+    definitions = await asyncio.to_thread(dictionary.translate, words)
     translations: list[str | None] = [None] * len(segments)
     if llm is not None:
         translations = await translate_lines(llm, [s.text for s in segments])
@@ -150,7 +154,6 @@ async def analyze_segments(
     now = datetime.now(UTC)
     for seg, translation, vec in zip(segments, translations, vectors, strict=True):
         toks = tokenized[seg.id]
-        pins = sentence_pinyin([t.word for t in toks])
         session.add_all(
             Token(
                 id=uuid.uuid4(),
@@ -158,11 +161,11 @@ async def analyze_segments(
                 idx=i,
                 word=t.word,
                 pinyin=pin if t.is_word else "",
-                hsk_level=levels.get(t.word),
+                definition=definitions[t.word, pin] if t.is_word else "",
                 is_word=t.is_word,
                 char_start=t.start,
             )
-            for i, (t, pin) in enumerate(zip(toks, pins, strict=True))
+            for i, (t, pin) in enumerate(zip(toks, pinyin[seg.id], strict=True))
         )
         seg.tokens_text = " ".join(t.word for t in toks if t.is_word)
         if translation is not None:

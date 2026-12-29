@@ -123,44 +123,6 @@ async def test_explain_isolation(client: AsyncClient, wctx: WorkerContext, media
     ).status_code == 404
 
 
-async def test_search_by_word_similar_and_query(
-    client: AsyncClient, wctx: WorkerContext, media_dir: Path, app_state: AppState
-) -> None:
-    h = await register(client)
-    other = await register(client, "other@example.com")
-    lines = ["我把作业做完了。", "我把饭吃完了。", "今天天气很好。", "作业太多了。"]
-    segs = await clip_with_lines(client, wctx, media_dir, h, lines)
-    await clip_with_lines(client, wctx, media_dir, other, ["作业写完了吗？"])
-
-    by_word = (await client.get("/api/v1/search?word=作业", headers=h)).json()
-    assert by_word["mode"] == "word"
-    assert {x["text"] for x in by_word["items"]} == {"我把作业做完了。", "作业太多了。"}
-    page = (await client.get("/api/v1/search?word=作业&limit=1", headers=h)).json()
-    assert len(page["items"]) == 1
-    assert page["next_cursor"]
-    page2 = (
-        await client.get(
-            f"/api/v1/search?word=作业&limit=1&cursor={page['next_cursor']}", headers=h
-        )
-    ).json()
-    assert page2["items"][0]["text"] != page["items"][0]["text"]
-
-    sim = (await client.get(f"/api/v1/search?similar_to={segs[0]['id']}", headers=h)).json()
-    assert sim["mode"] == "similar"
-    assert sim["items"][0]["text"] == "我把饭吃完了。"
-    assert all(x["segment_id"] != segs[0]["id"] for x in sim["items"])
-
-    q = (await client.get("/api/v1/search?q=天气", headers=h)).json()
-    assert q["items"][0]["text"] == "今天天气很好。"
-    assert "作业写完了吗？" not in {x["text"] for x in q["items"]}
-
-    assert (await client.get("/api/v1/search", headers=h)).status_code == 422
-    assert (await client.get("/api/v1/search?word=a&q=b", headers=h)).status_code == 422
-    assert (
-        await client.get(f"/api/v1/search?similar_to={uuid.uuid4()}", headers=h)
-    ).status_code == 404
-
-
 async def test_segment_embeddings_are_stored(
     client: AsyncClient, wctx: WorkerContext, media_dir: Path, app_state: AppState
 ) -> None:
@@ -171,15 +133,3 @@ async def test_segment_embeddings_are_stored(
     assert seg is not None
     assert seg.embedding is not None
     assert len(seg.embedding) == 1024
-
-
-async def test_search_falls_back_to_full_text_without_embedder(
-    client: AsyncClient, wctx: WorkerContext, media_dir: Path
-) -> None:
-    h = await register(client)
-    await clip_with_lines(client, wctx, media_dir, h, ["今天天气很好。", "我们去吃火锅吧。"])
-    app = client._transport.app  # type: ignore[attr-defined]
-    app.state.resources.providers.embedder = None
-    q = (await client.get("/api/v1/search?q=火锅", headers=h)).json()
-    assert [x["text"] for x in q["items"]] == ["我们去吃火锅吧。"]
-    assert (await client.get("/api/v1/search?q=，", headers=h)).json()["items"] == []

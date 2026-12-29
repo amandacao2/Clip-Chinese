@@ -1,13 +1,10 @@
 import json
 
 import pytest
-from app.models import DictionaryEntry
 from app.providers.llm import FakeLlm
-from app.seed.reference import parse_cedict, parse_hsk
-from app.services.dictionary import best_definition
+from app.services.dictionary import Dictionary, Entry, best_definition
 from app.services.nlp import Segmenter
 from app.services.pinyin_util import numbered_to_marks, sentence_pinyin, word_pinyin
-from app.services.transcript_read import usefulness
 from app.services.translate import _parse, translate_lines
 
 
@@ -39,7 +36,7 @@ def test_context_aware_pinyin() -> None:
 
 @pytest.fixture(scope="module")
 def segmenter() -> Segmenter:
-    return Segmenter(extra_words=["越来越"])
+    return Segmenter()
 
 
 def test_segmenter_keeps_slang_and_offsets(segmenter: Segmenter) -> None:
@@ -62,56 +59,47 @@ def test_segmenter_user_dictionary(tmp_path) -> None:
     assert "小红书博主" in [t.word for t in seg.tokenize("她是一个小红书博主")]
 
 
-def test_frequency_weight_and_usefulness(segmenter: Segmenter) -> None:
+def test_frequency_weight(segmenter: Segmenter) -> None:
     assert 0 < segmenter.frequency_weight("的") <= 1
     assert segmenter.frequency_weight("的") > segmenter.frequency_weight("火锅")
     assert segmenter.frequency_weight("zzzqqq") == 0
-    assert usefulness(1, 1.0) > usefulness(6, 1.0) > usefulness(None, 1.0)
 
 
-def test_parse_cedict_and_hsk() -> None:
-    lines = iter(["# comment", "銀行 银行 [yin2 hang2] /bank/CL:家[jia1],個|个[ge4]/"])
-    [(simp, trad, pin, defs)] = list(parse_cedict(lines))
-    assert (simp, trad, pin) == ("银行", "銀行", "yín háng")
-    assert defs == ["bank", "CL:家[jia1],個|个[ge4]"]
-    hsk = parse_hsk(
-        [
-            {"s": "爱", "l": ["n1", "o1"], "f": [{"i": {"y": "ài"}}]},
-            {"s": "阿拉伯语", "l": ["n7"], "f": []},
-            {"s": "旧词", "l": ["o3"]},
-        ]
+def test_dictionary_reads_cedict_format(tmp_path) -> None:
+    f = tmp_path / "cedict.u8"
+    f.write_text(
+        "# comment\n銀行 银行 [yin2 hang2] /bank/CL:家[jia1],個|个[ge4]/\n"
+        "行 行 [hang2] /row; line/profession/\n行 行 [xing2] /to walk/OK/\n",
+        encoding="utf-8",
     )
-    assert hsk == {"爱": (1, "ài"), "阿拉伯语": (7, "")}
+    d = Dictionary(str(f))
+    assert d.headwords() == {"银行", "行"}
+    assert d.lookup({"银行", "没有"}) == {
+        "银行": [Entry("银行", "yín háng", ["bank", "CL:家[jia1],個|个[ge4]"])]
+    }
+    # The same word is translated by its reading in context; unknown compounds by character.
+    assert d.translate({("行", "háng"), ("行", "xíng"), ("行X", "xíng"), ("无", "wú")}) == {
+        ("行", "háng"): "row; line; profession",
+        ("行", "xíng"): "to walk; OK",
+        ("行X", "xíng"): "行: row",
+        ("无", "wú"): "",
+    }
+
+
+def test_bundled_dictionary() -> None:
+    d = Dictionary()
+    assert len(d.headwords()) > 100_000
+    assert "hotpot" in d.translate({("火锅", "huǒ guō")})["火锅", "huǒ guō"].lower()
 
 
 def test_best_definition_prefers_matching_pinyin() -> None:
     entries = [
-        DictionaryEntry(
-            id=1,
-            simplified="行",
-            traditional="行",
-            pinyin="háng",
-            definitions=["row; line", "profession"],
-        ),
-        DictionaryEntry(
-            id=2,
-            simplified="行",
-            traditional="行",
-            pinyin="xíng",
-            definitions=["to walk", "to go", "capable", "OK"],
-        ),
+        Entry("行", "háng", ["row; line", "profession"]),
+        Entry("行", "xíng", ["to walk", "to go", "capable", "OK"]),
     ]
     assert best_definition("行", "xíng", entries) == "to walk; to go; capable"
     assert best_definition("行", "háng", entries).startswith("row")
-    stub = [
-        DictionaryEntry(
-            id=3,
-            simplified="X",
-            traditional="X",
-            pinyin="x",
-            definitions=["variant of Y", "real meaning"],
-        )
-    ]
+    stub = [Entry("X", "x", ["variant of Y", "real meaning"])]
     assert best_definition("X", "x", stub) == "real meaning"
 
 

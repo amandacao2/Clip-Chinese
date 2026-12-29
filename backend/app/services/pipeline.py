@@ -21,6 +21,7 @@ from app.core.metrics import JOB_DURATION, JOB_FAILURES, JOBS_COMPLETED
 from app.models import Clip, ClipStage, ClipStatus, Job, Segment
 from app.providers.asr import AsrProvider, AsrSegment
 from app.providers.ocr import OcrLine, OcrProvider
+from app.services.dictionary import Dictionary
 from app.services.media import MediaError, extract_audio, extract_frames
 from app.services.merge import merge
 from app.services.nlp import analyze_segments, get_segmenter
@@ -129,9 +130,14 @@ async def stage_analyze(ctx: WorkerContext, run: JobRun) -> None:
                 )
             ).scalars()
         )
-        segmenter = await get_segmenter(s, ctx.settings.jieba_user_dict)
+        segmenter = await get_segmenter(ctx.settings)
         await analyze_segments(
-            s, segments, segmenter, ctx.providers.get("llm"), ctx.providers.get("embedder")
+            s,
+            segments,
+            segmenter,
+            Dictionary(ctx.settings.cedict_path),
+            ctx.providers.get("llm"),
+            ctx.providers.get("embedder"),
         )
         await s.commit()
 
@@ -142,9 +148,14 @@ async def reanalyze_segment(ctx: WorkerContext, segment_id: uuid.UUID) -> str:
         seg = await s.get(Segment, segment_id)
         if seg is None:
             return "missing"
-        segmenter = await get_segmenter(s, ctx.settings.jieba_user_dict)
+        segmenter = await get_segmenter(ctx.settings)
         await analyze_segments(
-            s, [seg], segmenter, ctx.providers.get("llm"), ctx.providers.get("embedder")
+            s,
+            [seg],
+            segmenter,
+            Dictionary(ctx.settings.cedict_path),
+            ctx.providers.get("llm"),
+            ctx.providers.get("embedder"),
         )
         await s.commit()
     return "done"

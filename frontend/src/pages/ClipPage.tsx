@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
-import type { Script } from "@/api/types";
 import { useAnalysis, useClip, useRetryClip, useTranscript } from "@/api/hooks";
 import { ClipStatusBadge } from "@/components/ClipStatusBadge";
+import { CopyTranscriptButton } from "@/components/study/CopyTranscriptButton";
 import { ExplainPanel } from "@/components/study/ExplainPanel";
 import { MediaPlayer, type PlayerHandle } from "@/components/study/MediaPlayer";
 import { SegmentRow } from "@/components/study/SegmentRow";
@@ -15,10 +15,9 @@ export function ClipPage() {
   const clip = useClip(id);
   const retry = useRetryClip();
   const done = clip.data?.status === "done";
-  const [script, setScript] = useState<Script | undefined>(undefined);
   const [showPinyin, setShowPinyin] = useState(true);
   const [follow, setFollow] = useState(true);
-  const transcript = useTranscript(id, done, script);
+  const transcript = useTranscript(id, done);
   const analysis = useAnalysis(id, done);
   const player = useRef<PlayerHandle>(null);
   const [now, setNow] = useState(0);
@@ -28,7 +27,7 @@ export function ClipPage() {
   const active = activeSegmentIndex(segments, now);
   const selected = segments.find((s) => s.id === selectedId);
 
-  // Deep link (?t=ms) from search results and citations.
+  // Deep link (?t=ms) from citations.
   const startAt = params.get("t");
   const seeked = useRef(false);
   useEffect(() => {
@@ -111,19 +110,7 @@ export function ClipPage() {
                 />
                 Follow playback
               </label>
-              <label className="flex items-center gap-1">
-                Script
-                <select
-                  value={script ?? transcript.data?.script ?? "simplified"}
-                  onChange={(e) => {
-                    setScript(e.target.value as Script);
-                  }}
-                  className="rounded border border-slate-300 px-1 py-0.5"
-                >
-                  <option value="simplified">简体</option>
-                  <option value="traditional">繁體</option>
-                </select>
-              </label>
+              {segments.length > 0 && <CopyTranscriptButton segments={segments} />}
               <span className="ml-auto flex gap-2 text-xs">
                 <span className="rounded bg-amber-100 px-1.5">new</span>
                 <span className="rounded bg-sky-100 px-1.5">learning</span>
