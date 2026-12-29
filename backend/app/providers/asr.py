@@ -72,6 +72,8 @@ def is_hallucination(
     return any(m in squashed for m in HALLUCINATION_MARKERS)
 
 
+SENTENCE_ENDS = tuple("。！？!?")
+
 # Nudges Whisper towards simplified characters with punctuation.
 INITIAL_PROMPT = "以下是普通话的句子，使用简体中文。"
 
@@ -139,6 +141,22 @@ def clean_segments(
     return out
 
 
+def split_sentences(segment: dict[str, Any]) -> list[tuple[float, float, str]]:
+    """Cut a segment after each sentence, at the time its last word ends: the large model
+    often puts several sentences in one segment."""
+    out: list[tuple[float, float, str]] = []
+    text, start = "", 0.0
+    words = segment.get("words") or []
+    for i, word in enumerate(words):
+        if not text:
+            start = float(word["start"])
+        text += word["word"]
+        if i == len(words) - 1 or text.rstrip()[-1:] in SENTENCE_ENDS:
+            out.append((start, float(word["end"]), text))
+            text = ""
+    return out or [(float(segment["start"]), float(segment["end"]), segment["text"])]
+
+
 class MlxWhisperAsr:
     """Whisper on the graphics chip of an Apple silicon Mac. That makes the large model faster
     than the small one is on the processor."""
@@ -172,17 +190,12 @@ class MlxWhisperAsr:
             task="transcribe",
             condition_on_previous_text=False,
             initial_prompt=INITIAL_PROMPT,
+            word_timestamps=True,
         )
         return clean_segments(
-            (
-                s["start"],
-                s["end"],
-                s["text"],
-                s["compression_ratio"],
-                s["no_speech_prob"],
-                s["avg_logprob"],
-            )
+            (start, end, text, s["compression_ratio"], s["no_speech_prob"], s["avg_logprob"])
             for s in result["segments"]
+            for start, end, text in split_sentences(s)
         )
 
 

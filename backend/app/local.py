@@ -102,7 +102,14 @@ async def run() -> None:
     from app.main import create_app
 
     # Leave the steps of each clip and the problems in the window, not every request.
-    for noisy in ("http", "httpx", "arq.worker", "pixeltable_pgserver"):
+    for noisy in (
+        "http",
+        "httpx",
+        "httpx2",
+        "huggingface_hub",
+        "arq.worker",
+        "pixeltable_pgserver",
+    ):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     log = get_logger("app.local")
     app = create_app()
