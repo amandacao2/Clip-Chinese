@@ -40,6 +40,30 @@ than real translations.</sub>
 
 ## Quick start
 
+### On your own computer, without Docker
+
+With [Ollama](https://ollama.com/download) installed (for the translations):
+
+```bash
+./start.sh
+```
+
+Open <http://localhost:8080> and register an account. The first run takes a few minutes: it
+downloads the packages and the speech model. Later runs start in seconds. Ctrl+C stops
+everything; nothing keeps running in the background, except Ollama.
+
+Coming from the Docker version, copy your account, clips and cards over once with Docker
+running: `./start.sh --import-docker`. The Docker data is kept until you delete it.
+
+This is one Python process ([`app/local.py`](backend/app/local.py)) with a small Postgres next
+to it. The queue is in memory, media is in a folder, and all of it is in `~/.clip-chinese`. On a
+Mac with Apple silicon, speech recognition runs on the graphics chip (Whisper large-v3-turbo
+through MLX) and subtitles are read by macOS itself (Vision), which containers can't use.
+Elsewhere it uses faster-whisper on the processor, and needs Tesseract with `chi_sim` for
+subtitles. The `CLIPZH_*` settings below work here too, from the environment.
+
+### With Docker
+
 Requirements: Docker with Compose v2, `make`, `openssl`, ~8 GB disk for images and
 models (see [Disk space](#disk-space)).
 
@@ -125,7 +149,10 @@ compounds jieba invents that are not in the lexicon are split back into dictiona
 pypinyin gives tone-marked pinyin and CC-CEDICT the translations (the entry whose reading
 matches the context wins). The dictionary is a file in the image that is read while a clip
 is analysed: the database only holds the words that occur in your clips, with their
-translations. Each line is translated by the LLM and embedded for grammar retrieval.
+translations. A clip can be
+opened at this point. A second job then translates the lines with the LLM and embeds them for
+grammar retrieval, a few at a time. If the LLM is down, the clip stays usable and the missing
+lines are tried again every few minutes.
 
 **Grammar explanations.** 83 Markdown grammar points (61 standard, 22 colloquial/internet
 usages such as 绝了, 饿死了, yyds, 躺平) are chunked and stored with embeddings in
@@ -172,7 +199,8 @@ flowchart LR
 Upload flow: the API spools the upload to disk, checks size, magic bytes and duration
 with ffprobe, splits it in two if it is over the limits of one clip, stores it in object
 storage, records the clip and a job (for each half), and enqueues it (`202 Accepted`). The worker runs the stages `extract_audio → transcribe → ocr → merge →
-analyze`, updating the job's stage and progress, which the web app polls. Jobs are
+analyze`, updating the job's stage and progress, which the web app polls, and then queues
+`translate_clip`. Jobs are
 idempotent (keyed by clip and attempt, segments replaced in one transaction), retried
 with backoff, time-limited, and a reconcile cron re-enqueues jobs orphaned by a crash.
 
@@ -244,9 +272,11 @@ app refuses to start with the development JWT secret or wildcard CORS.
 | `CLIPZH_RATE_LIMIT_AUTH` / `_UPLOAD` / `_EXPLAIN` | `10/60`, `20/3600`, `30/60` | requests / seconds |
 | `CLIPZH_MAX_UPLOAD_BYTES` / `CLIPZH_MAX_DURATION_S` | 200 MB / `300` | limits of one clip; uploads up to twice that are split into two (raise `MAX_UPLOAD_SIZE` on the web container too) |
 | `CLIPZH_JOB_TIMEOUT_S`, `_JOB_MAX_TRIES`, `_WORKER_CONCURRENCY` | `1800`, `3`, `2` | worker behaviour |
-| `CLIPZH_ASR_PROVIDER` | `faster_whisper` | or `fake` (tests) |
+| `CLIPZH_ASR_PROVIDER` | `faster_whisper` | `mlx` (Apple silicon, not in containers) or `fake` (tests) |
+| `CLIPZH_MLX_WHISPER_MODEL` | `mlx-community/whisper-large-v3-turbo-q4` | model for `mlx` |
+| `CLIPZH_MEDIA_DIR`, `CLIPZH_WEB_DIR` | unset | keep media in a folder instead of S3; serve the built frontend from the API |
 | `CLIPZH_WHISPER_MODEL`, `_WHISPER_COMPUTE_TYPE` | `small`, `auto` | any faster-whisper model |
-| `CLIPZH_OCR_PROVIDER` | `paddle` | `paddle`, `tesseract`, `none`, `fake` |
+| `CLIPZH_OCR_PROVIDER` | `paddle` | `paddle`, `apple` (macOS), `tesseract`, `none`, `fake` |
 | `CLIPZH_PADDLE_OCR_MODEL`, `CLIPZH_OCR_THREADS` | `small`, `4` | PP-OCRv6 size on CPUs (`tiny`, `small`, `medium`; `medium` is many times slower), cores used |
 | `CLIPZH_OCR_MAX_WIDTH` | `720` | wider frames are scaled down before OCR |
 | `CLIPZH_OCR_FPS`, `CLIPZH_OCR_BAND` | `2.5`, `0.4` | frame sampling rate, bottom share of the frame read |

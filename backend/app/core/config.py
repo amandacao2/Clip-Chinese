@@ -37,6 +37,10 @@ class Settings(BaseSettings):
     s3_secret_key: SecretStr = SecretStr("minioadmin")
     s3_bucket: str = "clipzh-media"
     presign_ttl_s: int = 3600
+    # Keep media in this folder instead of S3; the API then serves it.
+    media_dir: str | None = None
+    # Built frontend to serve at / (nginx does this in the Docker and Kubernetes setups).
+    web_dir: str | None = None
 
     # Auth
     # Demo account created by `python -m app.seed demo` (skipped unless a password is set).
@@ -66,10 +70,11 @@ class Settings(BaseSettings):
     tmp_dir: str = "/tmp/clipzh"  # noqa: S108
 
     # ML providers
-    asr_provider: Literal["faster_whisper", "fake"] = "faster_whisper"
+    asr_provider: Literal["faster_whisper", "mlx", "fake"] = "faster_whisper"
+    mlx_whisper_model: str = "mlx-community/whisper-large-v3-turbo-q4"  # Apple silicon
     whisper_model: str = "small"
     whisper_compute_type: str = "auto"
-    ocr_provider: Literal["paddle", "tesseract", "none", "fake"] = "paddle"
+    ocr_provider: Literal["paddle", "apple", "tesseract", "none", "fake"] = "paddle"
     tesseract_lang: str = "chi_sim"
     # PP-OCRv6 size on CPUs. "medium" reads small print better but is many times slower.
     paddle_ocr_model: Literal["tiny", "small", "medium"] = "small"

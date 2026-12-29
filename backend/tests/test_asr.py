@@ -3,7 +3,13 @@ import os
 from pathlib import Path
 
 import pytest
-from app.providers.asr import DEMO_LINES, FakeAsr, segment_confidence, wav_duration_ms
+from app.providers.asr import (
+    DEMO_LINES,
+    FakeAsr,
+    segment_confidence,
+    split_sentences,
+    wav_duration_ms,
+)
 from app.providers.device import resolve_device
 
 
@@ -77,3 +83,19 @@ def test_is_hallucination_filters_loops_silence_and_credits() -> None:
     assert is_hallucination("请不吝点赞 订阅 转发 打赏支持明镜与点点栏目", 1.1, 0.2, -0.5)
     assert is_hallucination("字幕由 Amara.org 社区提供", 1.1, 0.2, -0.5)
     assert is_hallucination("Sui 1 使用简体中文。", 1.1, 0.2, -0.5)
+
+
+def test_split_sentences_uses_word_times() -> None:
+    words = [("真的", 0, 1), ("绝了。", 1, 2), ("再来", 3, 4), ("一点？", 4, 5), ("不用", 5, 6)]
+    segment = {
+        "start": 0,
+        "end": 6,
+        "text": "真的绝了。再来一点？不用",
+        "words": [{"word": w, "start": a, "end": b} for w, a, b in words],
+    }
+    assert split_sentences(segment) == [
+        (0, 2, "真的绝了。"),
+        (3, 5, "再来一点？"),
+        (5, 6, "不用"),
+    ]
+    assert split_sentences({"start": 1, "end": 2, "text": "好"}) == [(1, 2, "好")]

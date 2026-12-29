@@ -30,7 +30,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             ffmpeg espeak-ng tesseract-ocr tesseract-ocr-chi-sim fonts-noto-cjk
-      - run: uv sync --frozen
+      - run: uv sync --frozen --extra local
       - name: Lint
         run: uv run ruff check . && uv run ruff format --check .
       - name: Type-check
@@ -217,6 +217,66 @@ jobs:
           name: playwright-report
           path: frontend/playwright-report/
 
+  local-mac:
+    # `./start.sh` on Apple silicon: real speech recognition (MLX) and subtitles (Vision).
+    runs-on: macos-15
+    env:
+      CLIPZH_LLM_PROVIDER: fake
+      CLIPZH_EMBEDDING_PROVIDER: fake
+    steps:
+      - uses: actions/checkout@v6
+      - name: Start the app
+        run: nohup ./start.sh > app.log 2>&1 &
+      - name: Process the demo clip
+        run: python3 deploy/local-smoke-test.py backend/app/resources/demo/hotpot-night.mp4 火锅
+      - name: App log and memory use
+        if: always()
+        run: |
+          cat app.log
+          ps axo rss,command | grep -E "app.local|postgres" | grep -v grep | sort -rn | head -5
+      - name: Stop and start again
+        run: |
+          pkill -INT -f "python -m app.local" || true
+          for _ in $(seq 30); do pgrep -f app.local >/dev/null || break; sleep 1; done
+          (nohup ./start.sh > again.log 2>&1 &)
+          for _ in $(seq 60); do curl -fs localhost:8080/readyz && break; sleep 1; done
+          curl -fsS localhost:8080/readyz
+          grep "is running" again.log
+
+  local-import:
+    # Moving from the Docker version to `./start.sh`, with the demo account and its clip.
+    runs-on: ubuntu-24.04
+    env:
+      CLIPZH_ASR_PROVIDER: fake
+      CLIPZH_LLM_PROVIDER: fake
+      CLIPZH_EMBEDDING_PROVIDER: fake
+    steps:
+      - uses: actions/checkout@v6
+      - name: Tesseract (stands in for the Mac's subtitle recognition)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends tesseract-ocr tesseract-ocr-chi-sim
+      - name: Docker version with the demo account, clip not processed yet
+        run: |
+          ./scripts/init-env.sh
+          sed -i 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' .env
+          docker buildx bake --load --allow=fs.read=/dev/null -f compose.yaml api
+          docker compose up -d --no-build --wait api
+          docker compose run --rm seed
+      - name: Copy it over and start
+        run: nohup ./start.sh --import-docker > app.log 2>&1 &
+      - name: Sign in with the same account and wait for the clip
+        run: |
+          export SMOKE_EMAIL=$(sed -n 's/^CLIPZH_DEMO_EMAIL=//p' .env)
+          export SMOKE_PASSWORD=$(sed -n 's/^CLIPZH_DEMO_PASSWORD=//p' .env)
+          for _ in $(seq 180); do grep -q "is running" app.log && break; sleep 1; done
+          python3 deploy/local-smoke-test.py backend/app/resources/demo/hotpot-night.mp4 火锅
+          test -z "$(docker compose ps -q)"
+          docker volume ls -q | grep pgdata
+      - name: App log
+        if: always()
+        run: cat app.log
+
   models:
     # Real models in the trimmed CPU images, on both architectures (arm64: Apple silicon).
     needs: [backend]
@@ -241,7 +301,7 @@ jobs:
   publish:
     # Images for every commit on main, tagged with the commit SHA and `main`.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [backend, frontend, evals, security, deploy-kind, models]
+    needs: [backend, frontend, evals, security, deploy-kind, models, local-mac, local-import]
     uses: ./.github/workflows/images.yml
     permissions:
       contents: read

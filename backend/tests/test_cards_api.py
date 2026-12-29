@@ -41,6 +41,7 @@ async def setup_clip(client: AsyncClient, wctx: WorkerContext, media: Path, h: d
         await pipeline.process_clip(wctx, uuid.UUID(cid), body["job"]["id"], final_attempt=True)
         == "done"
     )
+    assert await pipeline.translate_clip(wctx, uuid.UUID(cid)) == "done"
     return (await client.get(f"/api/v1/clips/{cid}/transcript", headers=h)).json()["segments"]
 
 

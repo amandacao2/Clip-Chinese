@@ -2,21 +2,39 @@
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
 from app import __version__
 from app.api.health import router as health_router
 from app.api.v1 import router as v1_router
 from app.core.config import Settings, get_settings
-from app.core.errors import install_error_handlers
+from app.core.errors import NotFoundError, install_error_handlers
 from app.core.logging import configure_logging, get_logger
 from app.core.middleware import RequestContextMiddleware
 from app.core.state import AppState
 from app.services.clips import remove_stale_uploads
 
 log = get_logger(__name__)
+
+
+def _serve_web(app: FastAPI, root: Path) -> None:
+    """The built frontend, with index.html for the addresses its router handles."""
+    app.mount("/assets", StaticFiles(directory=root / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    async def page(path: str) -> FileResponse:
+        if path.startswith("api/"):
+            raise NotFoundError("Not found")
+        file = (root / path).resolve()
+        if path and file.is_file() and file.is_relative_to(root.resolve()):
+            return FileResponse(file)
+        # Not cached, so that an update shows without a hard refresh.
+        return FileResponse(root / "index.html", headers={"Cache-Control": "no-cache"})
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -58,4 +76,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_error_handlers(app)
     app.include_router(health_router)
     app.include_router(v1_router, prefix="/api/v1")
+    if settings.web_dir:
+        _serve_web(app, Path(settings.web_dir))
     return app

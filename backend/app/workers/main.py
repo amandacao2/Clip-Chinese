@@ -1,5 +1,6 @@
 """arq worker entrypoint: `arq app.workers.main.WorkerSettings`."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
@@ -8,21 +9,30 @@ import structlog
 from arq import Retry
 from arq.connections import ArqRedis, RedisSettings
 from arq.cron import cron
+from arq.worker import func
 from prometheus_client import start_http_server
 from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.core.logging import configure_logging, get_logger
+from app.core.memory_redis import MEMORY_URL
 from app.core.metrics import QUEUE_DEPTH
 from app.db.session import make_engine, make_sessionmaker
-from app.models import Clip, ClipStage, ClipStatus, Job
-from app.providers.storage import ObjectStorage
+from app.models import Clip, ClipStage, ClipStatus, Job, Segment
+from app.providers.storage import make_storage
 from app.services import pipeline
 from app.workers.context import WorkerContext
-from app.workers.queue import clip_job_key, has_live_job, queue_depth, requeue_clip
+from app.workers.queue import (
+    clip_job_key,
+    enqueue_translation,
+    has_live_job,
+    queue_depth,
+    requeue_clip,
+)
 
 log = get_logger(__name__)
 settings = get_settings()
+TRANSLATION_RETRY_S = 120
 
 
 def _wctx(ctx: dict[str, Any]) -> WorkerContext:
@@ -32,16 +42,20 @@ def _wctx(ctx: dict[str, Any]) -> WorkerContext:
 
 async def startup(ctx: dict[str, Any]) -> None:
     configure_logging(settings.log_level, settings.log_json)
+    await open_context(ctx)
+    if settings.env != "test":
+        start_http_server(9100)
+
+
+async def open_context(ctx: dict[str, Any]) -> None:
     engine = make_engine(settings)
-    storage = ObjectStorage(settings)
+    storage = make_storage(settings)
     await storage.ensure_bucket()
     wctx = WorkerContext(settings, engine, make_sessionmaker(engine), storage)
     from app.workers.providers import load_providers
 
-    wctx.providers = load_providers(settings)
+    wctx.providers = await asyncio.to_thread(load_providers, settings)
     ctx["wctx"] = wctx
-    if settings.env != "test":
-        start_http_server(9100)
     log.info("worker_started", providers=sorted(wctx.providers))
 
 
@@ -52,12 +66,32 @@ async def shutdown(ctx: dict[str, Any]) -> None:
     log.info("worker_stopped")
 
 
+_running: dict[str, asyncio.Task[str]] = {}
+
+
 async def process_clip(ctx: dict[str, Any], clip_id: str, job_key: str) -> str:
+    """Process a clip, once.
+
+    arq marks a running job with a key that expires after the time limit. A laptop that
+    sleeps pauses the job but not that clock, so arq starts the job a second time on waking.
+    The second one waits for the first instead of doing the same work next to it.
+    """
+    if (first := _running.get(job_key)) is not None:
+        log.info("job_already_running", job_id=job_key)
+        return await asyncio.shield(first)
+    task = _running[job_key] = asyncio.create_task(_process_clip(ctx, clip_id, job_key))
+    try:
+        return await task
+    finally:
+        del _running[job_key]
+
+
+async def _process_clip(ctx: dict[str, Any], clip_id: str, job_key: str) -> str:
     structlog.contextvars.clear_contextvars()
     structlog.contextvars.bind_contextvars(job_id=job_key, clip_id=clip_id)
     tries: int = ctx.get("job_try", 1)
     try:
-        return await pipeline.process_clip(
+        result = await pipeline.process_clip(
             _wctx(ctx),
             uuid.UUID(clip_id),
             job_key,
@@ -66,6 +100,15 @@ async def process_clip(ctx: dict[str, Any], clip_id: str, job_key: str) -> str:
     except Exception as exc:
         # Exponential backoff: 10s, 40s, 90s ...
         raise Retry(defer=10 * tries * tries) from exc
+    if result == "done":
+        await enqueue_translation(ctx["redis"], uuid.UUID(clip_id))
+    return result
+
+
+async def translate_clip(ctx: dict[str, Any], clip_id: str) -> str:
+    structlog.contextvars.clear_contextvars()
+    structlog.contextvars.bind_contextvars(job_id=ctx.get("job_id"), clip_id=clip_id)
+    return await pipeline.translate_clip(_wctx(ctx), uuid.UUID(clip_id))
 
 
 async def reconcile(ctx: dict[str, Any]) -> None:
@@ -85,6 +128,42 @@ async def reconcile(ctx: dict[str, Any]) -> None:
         if await requeue_clip(ctx["redis"], clip_id, attempts):
             log.info("clip_requeued", clip_id=str(clip_id))
     await _recover_interrupted(wctx, ctx["redis"])
+    await _resume_translations(wctx, ctx["redis"])
+
+
+async def _resume_translations(wctx: WorkerContext, redis: ArqRedis) -> None:
+    """Try again for clips with untranslated lines, e.g. because Ollama was not running."""
+    unfinished = (
+        select(Segment.clip_id)
+        .join(Clip, Clip.id == Segment.clip_id)
+        .where(
+            Clip.status == ClipStatus.done,
+            Segment.translation.is_(None) | Segment.embedding.is_(None),
+        )
+        .distinct()
+        .limit(20)
+    )
+    async with wctx.sessionmaker() as s:
+        clip_ids = list((await s.execute(unfinished)).scalars())
+    for clip_id in clip_ids:
+        await enqueue_translation(redis, clip_id, again=False)
+
+
+async def restart_unfinished(ctx: dict[str, Any]) -> None:
+    """Queue every unfinished clip from the start. For `app.local`, whose queue is in memory:
+    when it starts, nothing is running and nothing is queued."""
+    wctx = _wctx(ctx)
+    unfinished = Clip.status.in_([ClipStatus.queued, ClipStatus.processing])
+    async with wctx.sessionmaker() as s:
+        found = await s.execute(select(Clip).where(unfinished).order_by(Clip.created_at))
+        waiting = []
+        for clip in found.scalars():
+            clip.status, clip.stage, clip.progress = ClipStatus.queued, ClipStage.queued, 0.0
+            waiting.append((clip.id, clip.attempts))
+        await s.commit()
+    for clip_id, attempts in waiting:
+        await requeue_clip(ctx["redis"], clip_id, attempts)
+    log.info("unfinished_clips_queued", count=len(waiting))
 
 
 async def _recover_interrupted(wctx: WorkerContext, redis: ArqRedis) -> None:
@@ -129,11 +208,19 @@ async def reanalyze_segment(ctx: dict[str, Any], segment_id: str) -> str:
 
 
 class WorkerSettings:
-    functions: ClassVar[list[Any]] = [process_clip, reanalyze_segment]
+    functions: ClassVar[list[Any]] = [
+        process_clip,
+        reanalyze_segment,
+        # A clip whose translation was postponed is tried again after this long.
+        func(translate_clip, keep_result=TRANSLATION_RETRY_S),
+    ]
     cron_jobs: ClassVar[list[Any]] = [cron(reconcile, second={0, 30})]
     on_startup = startup
     on_shutdown = shutdown
-    redis_settings = RedisSettings.from_dsn(settings.redis_url)
+    # app.local keeps the queue in its own memory and runs these jobs itself.
+    redis_settings = (
+        None if settings.redis_url == MEMORY_URL else RedisSettings.from_dsn(settings.redis_url)
+    )
     max_jobs = settings.worker_concurrency
     job_timeout = settings.job_timeout_s
     max_tries = settings.job_max_tries

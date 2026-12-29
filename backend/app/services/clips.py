@@ -26,7 +26,7 @@ from app.core.logging import get_logger
 from app.core.pagination import decode_cursor, encode_cursor
 from app.db.base import utcnow
 from app.models import Clip, ClipStage, ClipStatus, Job, User
-from app.providers.storage import ObjectStorage
+from app.providers.storage import Storage
 from app.repositories.clips import ClipRepository
 from app.services.media import ALLOWED_FORMATS, MediaError, probe, sniff, split_in_half
 from app.workers.queue import clip_job_key, enqueue_clip
@@ -74,7 +74,7 @@ class UploadResult:
 
 class ClipService:
     def __init__(
-        self, session: AsyncSession, settings: Settings, storage: ObjectStorage, redis: ArqRedis
+        self, session: AsyncSession, settings: Settings, storage: Storage, redis: ArqRedis
     ) -> None:
         self.s = session
         self.settings = settings

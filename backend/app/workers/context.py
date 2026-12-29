@@ -7,7 +7,7 @@ from typing import Any
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from app.core.config import Settings
-from app.providers.storage import ObjectStorage
+from app.providers.storage import Storage
 
 
 @dataclass
@@ -15,7 +15,7 @@ class WorkerContext:
     settings: Settings
     engine: AsyncEngine
     sessionmaker: async_sessionmaker[AsyncSession]
-    storage: ObjectStorage
+    storage: Storage
     providers: dict[str, Any] = field(default_factory=dict)
     # Speech recognition and OCR each use several cores, so clips take turns at them.
     inference: asyncio.Lock = field(default_factory=asyncio.Lock)

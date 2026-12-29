@@ -14,11 +14,12 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 
+from app.core.errors import UpstreamError
 from app.core.logging import get_logger
 from app.core.metrics import JOB_DURATION, JOB_FAILURES, JOBS_COMPLETED
-from app.models import Clip, ClipStage, ClipStatus, Job, Segment
+from app.models import Card, Clip, ClipStage, ClipStatus, Job, Segment
 from app.providers.asr import AsrProvider, AsrSegment
 from app.providers.ocr import OcrLine, OcrProvider
 from app.services.dictionary import Dictionary
@@ -27,6 +28,7 @@ from app.services.merge import merge
 from app.services.nlp import analyze_segments, get_segmenter
 from app.services.ocr_track import OcrSegment, track
 from app.services.transcript import SegmentDraft, replace_segments
+from app.services.translate import BATCH, translate_batch
 from app.workers.context import WorkerContext
 
 log = get_logger(__name__)
@@ -136,8 +138,6 @@ async def stage_analyze(ctx: WorkerContext, run: JobRun) -> None:
             segments,
             segmenter,
             Dictionary(ctx.settings.cedict_path),
-            ctx.providers.get("llm"),
-            ctx.providers.get("embedder"),
         )
         await s.commit()
 
@@ -154,11 +154,76 @@ async def reanalyze_segment(ctx: WorkerContext, segment_id: uuid.UUID) -> str:
             [seg],
             segmenter,
             Dictionary(ctx.settings.cedict_path),
-            ctx.providers.get("llm"),
-            ctx.providers.get("embedder"),
         )
+        clip_id = seg.clip_id
         await s.commit()
+    await translate_clip(ctx, clip_id)
     return "done"
+
+
+async def translate_clip(ctx: WorkerContext, clip_id: uuid.UUID) -> str:
+    """Fill in the translations and sentence vectors a clip is still missing.
+
+    Runs after the clip can be opened, and saves every batch: when the LLM is slow or down,
+    only the missing lines are done again later, never the transcript.
+    """
+    try:
+        while await _translate_next(ctx, clip_id):
+            pass
+        while await _embed_next(ctx, clip_id):
+            pass
+    except UpstreamError as exc:
+        log.warning("translation_postponed", clip_id=str(clip_id), error=str(exc))
+        return "postponed"
+    return "done"
+
+
+async def _translate_next(ctx: WorkerContext, clip_id: uuid.UUID) -> bool:
+    missing = (
+        select(Segment.id, Segment.text)
+        .where(Segment.clip_id == clip_id, Segment.translation.is_(None))
+        .order_by(Segment.idx)
+        .limit(BATCH)
+    )
+    async with ctx.inference:
+        async with ctx.sessionmaker() as s:
+            rows = (await s.execute(missing)).all()
+        if not rows:
+            return False
+        translations = await translate_batch(ctx.providers["llm"], [text for _, text in rows])
+    async with ctx.sessionmaker() as s:
+        for (seg_id, text), translation in zip(rows, translations, strict=True):
+            # The text is compared because the user may have edited the line meanwhile.
+            unchanged = (Segment.id == seg_id, Segment.text == text)
+            await s.execute(update(Segment).where(*unchanged).values(translation=translation))
+            # Cards made before the translation was ready.
+            await s.execute(
+                update(Card)
+                .where(Card.segment_id == seg_id, Card.sentence == text, Card.translation.is_(None))
+                .values(translation=translation)
+            )
+        await s.commit()
+    return True
+
+
+async def _embed_next(ctx: WorkerContext, clip_id: uuid.UUID) -> bool:
+    missing = (
+        select(Segment.id, Segment.text)
+        .where(Segment.clip_id == clip_id, Segment.embedding.is_(None))
+        .limit(ctx.settings.embedding_batch_size)
+    )
+    async with ctx.inference:
+        async with ctx.sessionmaker() as s:
+            rows = (await s.execute(missing)).all()
+        if not rows:
+            return False
+        vectors = await ctx.providers["embedder"].embed([text for _, text in rows])
+    async with ctx.sessionmaker() as s:
+        for (seg_id, text), vector in zip(rows, vectors, strict=True):
+            unchanged = (Segment.id == seg_id, Segment.text == text)
+            await s.execute(update(Segment).where(*unchanged).values(embedding=vector))
+        await s.commit()
+    return True
 
 
 # (stage, function, progress at completion)

@@ -1,8 +1,13 @@
-"""S3-compatible object storage (MinIO in dev, any S3 in prod)."""
+"""Media storage: S3-compatible (MinIO, any S3) or a plain folder, chosen by config."""
 
 import asyncio
+import hashlib
+import hmac
+import shutil
+import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
+from urllib.parse import quote
 
 import boto3
 from botocore.client import Config
@@ -13,6 +18,20 @@ from app.core.config import Settings
 if TYPE_CHECKING:
     from types_boto3_s3 import S3Client
     from types_boto3_s3.type_defs import ObjectIdentifierTypeDef
+
+
+class Storage(Protocol):
+    async def ensure_bucket(self) -> None: ...
+    async def upload_file(self, path: Path, key: str, content_type: str) -> None: ...
+    async def download_file(self, key: str, path: Path) -> None: ...
+    async def get_bytes(self, key: str) -> bytes: ...
+    async def delete_prefix(self, prefix: str) -> int: ...
+    async def exists(self, key: str) -> bool: ...
+    def presign_get(self, key: str, filename: str | None = None) -> str: ...
+
+
+def make_storage(settings: Settings) -> Storage:
+    return ObjectStorage(settings) if settings.media_dir is None else FolderStorage(settings)
 
 
 class ObjectStorage:
@@ -57,6 +76,13 @@ class ObjectStorage:
 
         return await asyncio.to_thread(_get)
 
+    async def list_keys(self) -> list[str]:
+        def _list() -> list[str]:
+            pages = self._client.get_paginator("list_objects_v2").paginate(Bucket=self.bucket)
+            return [o["Key"] for page in pages for o in page.get("Contents", [])]
+
+        return await asyncio.to_thread(_list)
+
     async def delete_prefix(self, prefix: str) -> int:
         def _delete() -> int:
             n = 0
@@ -87,3 +113,60 @@ class ObjectStorage:
         if filename:
             params["ResponseContentDisposition"] = f'inline; filename="{filename}"'
         return self._signer.generate_presigned_url("get_object", Params=params, ExpiresIn=self.ttl)
+
+
+class FolderStorage:
+    """Files under `media_dir`, served by the API at signed, expiring URLs (`app.api.v1.media`)."""
+
+    def __init__(self, settings: Settings) -> None:
+        self.root = Path(settings.media_dir or "media").resolve()
+        self.ttl = settings.presign_ttl_s
+        self._secret = settings.jwt_secret.get_secret_value().encode()
+
+    def path(self, key: str) -> Path:
+        path = (self.root / key).resolve()
+        if not path.is_relative_to(self.root) or path == self.root:
+            raise ValueError(f"invalid key: {key}")
+        return path
+
+    async def ensure_bucket(self) -> None:
+        self.root.mkdir(parents=True, exist_ok=True)
+
+    async def upload_file(self, path: Path, key: str, content_type: str) -> None:
+        dest = self.path(key)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        await asyncio.to_thread(shutil.copyfile, path, dest)
+
+    async def download_file(self, key: str, path: Path) -> None:
+        await asyncio.to_thread(shutil.copyfile, self.path(key), path)
+
+    async def get_bytes(self, key: str) -> bytes:
+        return await asyncio.to_thread(self.path(key).read_bytes)
+
+    async def delete_prefix(self, prefix: str) -> int:
+        """Prefixes name a folder ("users/1/clips/2/") or a single file."""
+        path = self.path(prefix)
+
+        def _delete() -> int:
+            if path.is_dir():
+                n = sum(f.is_file() for f in path.rglob("*"))
+                shutil.rmtree(path)
+                return n
+            existed = path.exists()
+            path.unlink(missing_ok=True)
+            return int(existed)
+
+        return await asyncio.to_thread(_delete)
+
+    async def exists(self, key: str) -> bool:
+        return self.path(key).is_file()
+
+    def _signature(self, key: str, expires: int) -> str:
+        return hmac.new(self._secret, f"media:{expires}:{key}".encode(), hashlib.sha256).hexdigest()
+
+    def presign_get(self, key: str, filename: str | None = None) -> str:
+        expires = int(time.time()) + self.ttl
+        return f"/api/v1/media/{quote(key)}?expires={expires}&sig={self._signature(key, expires)}"
+
+    def verify(self, key: str, expires: int, sig: str) -> bool:
+        return expires >= time.time() and hmac.compare_digest(sig, self._signature(key, expires))
