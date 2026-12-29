@@ -1,15 +1,16 @@
-import { screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { mockApi, renderWithProviders } from "@/test/utils";
 import { segment } from "@/test/fixtures";
+import type { Segment } from "@/api/types";
 import { SegmentRow } from "./SegmentRow";
 
-function renderRow(onSelect = vi.fn(), onPlay = vi.fn()) {
+function renderRow(onSelect = vi.fn(), onPlay = vi.fn(), over: Partial<Segment> = {}) {
   renderWithProviders(
     <ol>
       <SegmentRow
         clipId="clip-1"
-        segment={segment()}
+        segment={{ ...segment(), ...over }}
         active={false}
         selected={false}
         showPinyin
@@ -33,6 +34,15 @@ describe("SegmentRow", () => {
     expect(tokens.map((t) => t.dataset.state)).toEqual(["known", "unknown"]);
     expect(screen.getByText("huǒ guō")).toBeInTheDocument();
     expect(screen.getByText("Eat hot pot.")).toBeInTheDocument();
+  });
+
+  it("says that a translation is still coming, but not that there is none", () => {
+    mockApi({});
+    renderRow(undefined, undefined, { translation: null });
+    expect(screen.getByText("Translating…")).toBeInTheDocument();
+    cleanup();
+    renderRow(undefined, undefined, { translation: "" });
+    expect(screen.queryByText("Translating…")).not.toBeInTheDocument();
   });
 
   it("opens the word popover and adds a card", async () => {

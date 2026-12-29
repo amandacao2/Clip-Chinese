@@ -2,15 +2,15 @@
 
 from pathlib import Path
 
-from arq.connections import ArqRedis
 from fastapi import UploadFile
 from sqlalchemy import func, select
 
 from app.core.config import Settings
 from app.core.logging import get_logger
+from app.core.memory_redis import make_redis
 from app.db.session import make_engine, make_sessionmaker
 from app.models import Clip, User
-from app.providers.storage import ObjectStorage
+from app.providers.storage import make_storage
 from app.services.auth import AuthService
 from app.services.clips import ClipService
 
@@ -25,8 +25,8 @@ async def seed_demo(settings: Settings) -> None:
         return
     engine = make_engine(settings)
     sm = make_sessionmaker(engine)
-    redis = ArqRedis.from_url(settings.redis_url)
-    storage = ObjectStorage(settings)
+    redis = make_redis(settings.redis_url)
+    storage = make_storage(settings)
     try:
         await storage.ensure_bucket()
         async with sm() as s:

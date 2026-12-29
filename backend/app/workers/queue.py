@@ -8,6 +8,7 @@ from arq.constants import in_progress_key_prefix, job_key_prefix, result_key_pre
 QUEUE_NAME = "arq:queue"
 PROCESS_CLIP = "process_clip"
 REANALYZE_SEGMENT = "reanalyze_segment"
+TRANSLATE_CLIP = "translate_clip"
 
 
 def clip_job_key(clip_id: uuid.UUID, attempt: int) -> str:
@@ -31,6 +32,17 @@ async def requeue_clip(redis: ArqRedis, clip_id: uuid.UUID, attempt: int) -> boo
     key = clip_job_key(clip_id, attempt)
     await redis.delete(result_key_prefix + key)
     return await redis.enqueue_job(PROCESS_CLIP, str(clip_id), key, _job_id=key) is not None
+
+
+async def enqueue_translation(redis: ArqRedis, clip_id: uuid.UUID, *, again: bool = True) -> bool:
+    """Queue the translation of a clip's untranslated lines, unless it is already queued.
+
+    With again=False, a clip whose last try ended less than `keep_result` ago is left alone.
+    """
+    key = f"translate:{clip_id}"
+    if again:
+        await redis.delete(result_key_prefix + key)
+    return await redis.enqueue_job(TRANSLATE_CLIP, str(clip_id), _job_id=key) is not None
 
 
 async def has_live_job(redis: ArqRedis, clip_id: uuid.UUID, attempt: int) -> bool:

@@ -15,12 +15,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.core.logging import get_logger
 from app.models import Segment, Token
-from app.providers.embeddings import EmbeddingProvider
-from app.providers.llm import LlmProvider
 from app.services.dictionary import Dictionary
 from app.services.pinyin_util import sentence_pinyin
 from app.services.textnorm import CJK_RE
-from app.services.translate import translate_lines
 
 log = get_logger(__name__)
 
@@ -127,11 +124,10 @@ async def analyze_segments(
     segments: list[Segment],
     segmenter: Segmenter,
     dictionary: Dictionary,
-    llm: LlmProvider | None,
-    embedder: EmbeddingProvider | None = None,
 ) -> None:
-    """Tokenise, add pinyin and word translations, translate and embed (batched).
-    Replaces existing tokens."""
+    """Tokenise and add pinyin and word translations. Replaces existing tokens.
+
+    Needs no model, so it takes about a second; `pipeline.translate_clip` does the rest."""
     if not segments:
         return
     ids = [s.id for s in segments]
@@ -145,14 +141,8 @@ async def analyze_segments(
         if t.is_word
     }
     definitions = await asyncio.to_thread(dictionary.translate, words)
-    translations: list[str | None] = [None] * len(segments)
-    if llm is not None:
-        translations = await translate_lines(llm, [s.text for s in segments])
-    vectors: list[list[float] | None] = [None] * len(segments)
-    if embedder is not None:
-        vectors = list(await embedder.embed([s.text for s in segments]))
     now = datetime.now(UTC)
-    for seg, translation, vec in zip(segments, translations, vectors, strict=True):
+    for seg in segments:
         toks = tokenized[seg.id]
         session.add_all(
             Token(
@@ -168,9 +158,5 @@ async def analyze_segments(
             for i, (t, pin) in enumerate(zip(toks, pinyin[seg.id], strict=True))
         )
         seg.tokens_text = " ".join(t.word for t in toks if t.is_word)
-        if translation is not None:
-            seg.translation = translation
-        if vec is not None:
-            seg.embedding = vec
         seg.analyzed_at = now
     await session.flush()

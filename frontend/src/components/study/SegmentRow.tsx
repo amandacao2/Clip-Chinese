@@ -138,6 +138,9 @@ export function SegmentRow({
           {segment.translation && (
             <p className="mt-1 text-sm text-slate-600">{segment.translation}</p>
           )}
+          {segment.analyzed && segment.translation === null && (
+            <p className="mt-1 text-xs text-slate-400">Translating…</p>
+          )}
           {!segment.analyzed && <p className="mt-1 text-xs text-slate-400">Re-analysing…</p>}
           {edit.error && <p className="mt-1 text-xs text-red-600">{errorMessage(edit.error)}</p>}
           <div className="mt-1 flex gap-3 text-xs text-slate-500 opacity-70 group-hover:opacity-100">

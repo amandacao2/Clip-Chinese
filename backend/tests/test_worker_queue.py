@@ -5,10 +5,12 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import pytest
 from app.core.config import Settings
 from app.core.state import AppState
 from app.models import Clip, ClipStatus, Job
 from app.services.media import extract_frames
+from app.workers import main as worker_main
 from app.workers.context import WorkerContext
 from app.workers.main import reconcile
 from app.workers.queue import QUEUE_NAME, enqueue_clip
@@ -125,3 +127,40 @@ async def test_large_frames_are_scaled_down(tmp_path: Path, media_dir: Path) -> 
 
     assert await width(small[0]) == 100
     assert await width(full[0]) > 100
+
+
+async def test_job_started_twice_runs_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    """After a laptop sleeps, arq starts a job again although it is still running."""
+    runs = 0
+    finish = asyncio.Event()
+
+    async def slow(*args: object, **kwargs: object) -> str:
+        nonlocal runs
+        runs += 1
+        await finish.wait()
+        return "failed"
+
+    monkeypatch.setattr(worker_main.pipeline, "process_clip", slow)
+    ctx = {"wctx": None}
+    clip_id = str(uuid.uuid4())
+    both = [asyncio.create_task(worker_main.process_clip(ctx, clip_id, "k")) for _ in range(2)]
+    await asyncio.sleep(0.05)
+    finish.set()
+    assert await asyncio.gather(*both) == ["failed", "failed"]
+    assert runs == 1
+    assert await worker_main.process_clip(ctx, clip_id, "k") == "failed"
+    assert runs == 2
+
+
+async def test_unfinished_clips_are_queued_on_start(
+    settings: Settings, app_state: AppState, media_dir: Path
+) -> None:
+    """The local app keeps its queue in memory, so after a restart it is empty."""
+    clip_id, key = await make_clip(app_state, media_dir / "clip.mp4")
+    await _mark_processing(app_state, clip_id, attempts=1)
+    wctx = WorkerContext(settings, app_state.engine, app_state.sessionmaker, app_state.storage)
+    await worker_main.restart_unfinished({"wctx": wctx, "redis": app_state.redis})
+    assert await app_state.redis.zscore(QUEUE_NAME, key) is not None
+    async with app_state.sessionmaker() as s:
+        clip = await s.get_one(Clip, clip_id)
+    assert clip.status == ClipStatus.queued

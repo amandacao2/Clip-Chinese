@@ -43,6 +43,16 @@ ocr = ["paddleocr>=3.8,<4", "onnxruntime>=1.20"]
 ocr-gpu = ["clipzh[ocr]", "paddlepaddle>=3.1,<4"]
 embeddings = ["sentence-transformers>=5"]
 ml = ["clipzh[asr,ocr,embeddings]"]
+# Everything `./start.sh` needs to run the app on one computer without Docker (app/local.py):
+# Postgres with pgvector and ffmpeg as packages, Redis inside the process.
+local = [
+    "fakeredis>=2.30",
+    "pixeltable-pgserver>=0.7.2",
+    "static-ffmpeg>=3.0",
+    "mlx-whisper>=0.4.3; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "pyobjc-framework-vision>=11; sys_platform == 'darwin'",
+    "faster-whisper>=1.2,<2; sys_platform != 'darwin' or platform_machine != 'arm64'",
+]
 
 [dependency-groups]
 dev = [
@@ -56,6 +66,20 @@ dev = [
     "testcontainers[minio,postgres,redis]>=4.13.3",
     "types-boto3[s3]>=1.44.23",
 ]
+
+# mlx-whisper lists PyTorch (400 MB) but only uses it to convert models.
+[[tool.uv.dependency-metadata]]
+name = "mlx-whisper"
+version = "0.4.3"
+requires-dist = [
+    "mlx>=0.11", "numba", "numpy", "tqdm", "more-itertools", "tiktoken", "huggingface_hub", "scipy",
+]
+
+# static-ffmpeg lists twine, a tool for publishing packages.
+[[tool.uv.dependency-metadata]]
+name = "static-ffmpeg"
+version = "3.0"
+requires-dist = ["requests", "filelock", "progress"]
 
 [tool.ruff]
 extend-exclude = ["alembic/versions"]
@@ -78,7 +102,7 @@ warn_unused_ignores = true
 files = ["app", "evals"]
 
 [[tool.mypy.overrides]]
-module = ["filetype", "filetype.*", "arq.*", "jieba", "jieba.*", "pypinyin", "pypinyin.*", "opencc", "faster_whisper", "paddleocr", "genanki", "sentence_transformers", "ctranslate2", "torch", "torch.*", "paddle", "cv2", "numpy", "numpy.*", "testcontainers.*"]
+module = ["filetype", "filetype.*", "arq.*", "jieba", "jieba.*", "pypinyin", "pypinyin.*", "opencc", "faster_whisper", "paddleocr", "genanki", "sentence_transformers", "ctranslate2", "torch", "torch.*", "paddle", "cv2", "numpy", "numpy.*", "testcontainers.*", "mlx.*", "mlx_whisper", "mlx_whisper.*", "objc", "Vision", "pixeltable_pgserver.*", "static_ffmpeg", "fakeredis"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

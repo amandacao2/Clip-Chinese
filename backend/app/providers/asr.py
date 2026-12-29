@@ -2,6 +2,8 @@
 
 import math
 import wave
+from collections.abc import Iterable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
@@ -70,6 +72,10 @@ def is_hallucination(
     return any(m in squashed for m in HALLUCINATION_MARKERS)
 
 
+# Nudges Whisper towards simplified characters with punctuation.
+INITIAL_PROMPT = "以下是普通话的句子，使用简体中文。"
+
+
 class AsrProvider(Protocol):
     name: str
 
@@ -108,22 +114,76 @@ class FasterWhisperAsr:
             vad_filter=True,
             vad_parameters={"min_silence_duration_ms": 400},
             condition_on_previous_text=False,
-            # Nudges Whisper towards simplified characters with punctuation.
-            initial_prompt="以下是普通话的句子，使用简体中文。",
+            initial_prompt=INITIAL_PROMPT,
         )
-        out: list[AsrSegment] = []
-        for seg in segments:
-            text = str(seg.text).strip()
-            if not text or is_hallucination(
-                text,
-                float(seg.compression_ratio),
-                float(seg.no_speech_prob),
-                float(seg.avg_logprob),
-            ):
-                continue
-            conf = segment_confidence(float(seg.avg_logprob), float(seg.no_speech_prob))
-            out.append(AsrSegment(int(seg.start * 1000), int(seg.end * 1000), text, conf))
-        return out
+        return clean_segments(
+            (s.start, s.end, s.text, s.compression_ratio, s.no_speech_prob, s.avg_logprob)
+            for s in segments
+        )
+
+
+def clean_segments(
+    raw: Iterable[tuple[float, float, str, float, float, float]],
+) -> list[AsrSegment]:
+    """Drop hallucinations from (start, end, text, compression ratio, no-speech probability,
+    average log probability) and score the rest."""
+    out: list[AsrSegment] = []
+    for start, end, raw_text, compression, no_speech, logprob in raw:
+        text = str(raw_text).strip()
+        if end <= start or not text:
+            continue
+        if is_hallucination(text, float(compression), float(no_speech), float(logprob)):
+            continue
+        conf = segment_confidence(float(logprob), float(no_speech))
+        out.append(AsrSegment(int(start * 1000), int(end * 1000), text, conf))
+    return out
+
+
+class MlxWhisperAsr:
+    """Whisper on the graphics chip of an Apple silicon Mac. That makes the large model faster
+    than the small one is on the processor."""
+
+    def __init__(self, model: str) -> None:
+        import mlx_whisper
+
+        self.name = f"mlx/{model.rsplit('/', 1)[-1]}"
+        self._model = model
+        self._mlx: Any = mlx_whisper
+        # MLX ties arrays to the thread that made them, so one thread does everything.
+        self._thread = ThreadPoolExecutor(1, thread_name_prefix="mlx")
+        # Load (and the first time, download) the model now rather than during the first clip.
+        self._thread.submit(self._load).result()
+        log.info("asr_loaded", model=model, device="mlx")
+
+    def _load(self) -> None:
+        import mlx.core as mx
+        from mlx_whisper.transcribe import ModelHolder
+
+        ModelHolder.get_model(self._model, mx.float16)
+
+    def transcribe(self, wav: Path) -> list[AsrSegment]:
+        return self._thread.submit(self._transcribe, wav).result()
+
+    def _transcribe(self, wav: Path) -> list[AsrSegment]:
+        result = self._mlx.transcribe(
+            load_pcm16k(wav),
+            path_or_hf_repo=self._model,
+            language="zh",
+            task="transcribe",
+            condition_on_previous_text=False,
+            initial_prompt=INITIAL_PROMPT,
+        )
+        return clean_segments(
+            (
+                s["start"],
+                s["end"],
+                s["text"],
+                s["compression_ratio"],
+                s["no_speech_prob"],
+                s["avg_logprob"],
+            )
+            for s in result["segments"]
+        )
 
 
 DEMO_LINES = [

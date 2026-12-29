@@ -3,11 +3,14 @@ from pathlib import Path
 
 import pytest
 from app.core.config import Settings
+from app.core.errors import UpstreamError
 from app.core.state import AppState
-from app.models import Clip, ClipStage, ClipStatus, Job, User
+from app.models import Card, Clip, ClipStage, ClipStatus, Job, Segment, User
 from app.services import pipeline
 from app.services.pipeline import JobRun, PermanentJobError
 from app.workers.context import WorkerContext
+from app.workers.main import reconcile
+from app.workers.queue import QUEUE_NAME
 from sqlalchemy import select
 
 
@@ -186,3 +189,71 @@ async def test_pipeline_merges_ocr_captions(
     assert segs[0].source == SegmentSource.merged
     assert segs[0].asr_text == "今天天汽很好"
     assert segs[1].source == SegmentSource.asr
+
+
+class DownLlm:
+    name = "down"
+
+    async def complete(self, *a: object, **k: object) -> str:
+        raise UpstreamError("Ollama request failed: ConnectError")
+
+
+async def _translations(app_state: AppState, clip_id: uuid.UUID) -> list[str | None]:
+    async with app_state.sessionmaker() as s:
+        rows = await s.execute(
+            select(Segment.translation).where(Segment.clip_id == clip_id).order_by(Segment.idx)
+        )
+        return list(rows.scalars())
+
+
+async def test_clip_opens_without_translation_and_catches_up(
+    wctx: WorkerContext, app_state: AppState, media_dir: Path
+) -> None:
+    working = wctx.providers["llm"]
+    wctx.providers["llm"] = DownLlm()
+    clip_id, key = await make_clip(app_state, media_dir / "clip.mp4")
+    assert await pipeline.process_clip(wctx, clip_id, key, final_attempt=False) == "done"
+    async with app_state.sessionmaker() as s:
+        segs = list((await s.execute(select(Segment).where(Segment.clip_id == clip_id))).scalars())
+        assert segs
+        assert all(seg.analyzed_at and seg.tokens_text for seg in segs)
+        user_id, seg = segs[0].user_id, segs[0]
+        s.add(
+            Card(
+                user_id=user_id,
+                word="x",
+                pinyin="",
+                definition="",
+                sentence=seg.text,
+                highlight_start=0,
+                highlight_end=1,
+                segment_id=seg.id,
+                clip_id=clip_id,
+                start_ms=0,
+                end_ms=1,
+                fsrs={},
+            )
+        )
+        await s.commit()
+    assert await pipeline.translate_clip(wctx, clip_id) == "postponed"
+    assert set(await _translations(app_state, clip_id)) == {None}
+
+    # The worker notices by itself that lines are missing, and waits between tries.
+    ctx = {"wctx": wctx, "redis": app_state.redis}
+    await reconcile(ctx)
+    job = f"translate:{clip_id}"
+    assert await app_state.redis.zscore(QUEUE_NAME, job) is not None
+
+    wctx.providers["llm"] = working
+    assert await pipeline.translate_clip(wctx, clip_id) == "done"
+    assert all(t and t.startswith("[EN]") for t in await _translations(app_state, clip_id))
+    async with app_state.sessionmaker() as s:
+        card = (await s.execute(select(Card))).scalar_one()
+        vectors = (await s.execute(select(Segment.embedding))).scalars().all()
+    assert card.translation
+    assert card.translation.startswith("[EN]")
+    assert all(v is not None for v in vectors)
+
+    await app_state.redis.flushdb()
+    await reconcile(ctx)
+    assert await app_state.redis.zscore(QUEUE_NAME, job) is None

@@ -36,6 +36,7 @@ async def processed_clip(
         wctx, uuid.UUID(clip_id), body["job"]["id"], final_attempt=True
     )
     assert result == "done"
+    assert await pipeline.translate_clip(wctx, uuid.UUID(clip_id)) == "done"
     return clip_id
 
 

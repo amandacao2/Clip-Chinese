@@ -3,7 +3,7 @@
 from typing import Any
 
 from app.core.config import Settings
-from app.providers.asr import AsrProvider, FakeAsr, FasterWhisperAsr
+from app.providers.asr import AsrProvider, FakeAsr, FasterWhisperAsr, MlxWhisperAsr
 from app.providers.embeddings import (
     EmbeddingProvider,
     HashingEmbedder,
@@ -12,12 +12,21 @@ from app.providers.embeddings import (
     SentenceTransformersEmbedder,
 )
 from app.providers.llm import FakeLlm, LlmProvider, OllamaLlm, OpenAICompatibleLlm
-from app.providers.ocr import FakeOcr, NoOcr, OcrProvider, PaddleOcr, TesseractOcr
+from app.providers.ocr import (
+    AppleVisionOcr,
+    FakeOcr,
+    NoOcr,
+    OcrProvider,
+    PaddleOcr,
+    TesseractOcr,
+)
 
 
 def build_asr(settings: Settings) -> AsrProvider:
     if settings.asr_provider == "fake":
         return FakeAsr()
+    if settings.asr_provider == "mlx":
+        return MlxWhisperAsr(settings.mlx_whisper_model)
     return FasterWhisperAsr(
         settings.whisper_model,
         settings.device,
@@ -31,6 +40,8 @@ def build_ocr(settings: Settings) -> OcrProvider:
         return FakeOcr()
     if settings.ocr_provider == "none":
         return NoOcr()
+    if settings.ocr_provider == "apple":
+        return AppleVisionOcr()
     if settings.ocr_provider == "tesseract":
         return TesseractOcr(settings.tesseract_lang)
     return PaddleOcr(settings.device, model=settings.paddle_ocr_model, threads=settings.ocr_threads)

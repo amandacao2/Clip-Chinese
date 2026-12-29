@@ -56,8 +56,12 @@ export function useTranscript(id: string, enabled: boolean) {
     queryKey: keys.transcript(id),
     queryFn: () => api.get<Transcript>(`/clips/${id}/transcript`),
     enabled,
-    // After an edit, poll until the segment is re-analysed.
-    refetchInterval: (q) => (q.state.data?.segments.some((s) => !s.analyzed) ? 1500 : false),
+    // After an edit, poll until the segment is re-analysed. Translations arrive after the text.
+    refetchInterval: (q) => {
+      const segments = q.state.data?.segments ?? [];
+      if (segments.some((s) => !s.analyzed)) return 1500;
+      return segments.some((s) => s.translation === null) ? 3000 : false;
+    },
   });
 }
 

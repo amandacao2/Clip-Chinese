@@ -73,10 +73,13 @@ class OpenAICompatibleLlm:
 
 
 class OllamaLlm:
+    """Local Ollama. The answer is streamed, so `timeout_s` limits how long the model may be
+    silent, not how long it may take: a slow computer gets its answer instead of a timeout."""
+
     def __init__(self, base_url: str, model: str, timeout_s: float = 120) -> None:
         self.name = f"ollama/{model}"
         self._url = base_url.rstrip("/") + "/api/chat"
-        self._client = httpx.AsyncClient(timeout=timeout_s)
+        self._client = httpx.AsyncClient(timeout=httpx.Timeout(timeout_s, connect=10))
         self._model = model
 
     async def complete(
@@ -85,16 +88,31 @@ class OllamaLlm:
         payload: dict[str, object] = {
             "model": self._model,
             "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "stream": False,
+            "stream": True,
             "options": {"temperature": 0.2, "num_predict": max_tokens},
         }
         if json_mode:
             payload["format"] = "json"
-        data = await _post_with_retries(self._client, self._url, payload)
+        parts: list[str] = []
         try:
-            return str(data["message"]["content"])  # type: ignore[index]
-        except (KeyError, TypeError) as exc:
+            async with self._client.stream("POST", self._url, json=payload) as resp:
+                resp.raise_for_status()
+                async for line in resp.aiter_lines():
+                    if not line.strip():
+                        continue
+                    chunk = json.loads(line)
+                    if "error" in chunk:
+                        raise UpstreamError(f"Ollama failed: {chunk['error']}")
+                    parts.append(str(chunk["message"]["content"]))
+                    if chunk.get("done"):
+                        return "".join(parts)
+        except httpx.HTTPStatusError as exc:
+            raise UpstreamError(f"Ollama request failed: {exc.response.status_code}") from exc
+        except httpx.TransportError as exc:
+            raise UpstreamError(f"Ollama request failed: {type(exc).__name__}") from exc
+        except (KeyError, TypeError, ValueError) as exc:
             raise UpstreamError("Unexpected Ollama response shape") from exc
+        raise UpstreamError("Ollama stopped in the middle of an answer")
 
 
 class FakeLlm:

@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Card, Clip, User
-from app.providers.storage import ObjectStorage
+from app.providers.storage import Storage
 
 CSV_FIELDS = [
     "word",
@@ -67,7 +67,7 @@ def audio_name(card: Card) -> str:
 
 
 class ExportService:
-    def __init__(self, session: AsyncSession, storage: ObjectStorage) -> None:
+    def __init__(self, session: AsyncSession, storage: Storage) -> None:
         self.s = session
         self.storage = storage
 

@@ -16,7 +16,7 @@ from app.core.errors import ConflictError, NotFoundError, ValidationFailedError
 from app.core.logging import get_logger
 from app.core.pagination import decode_cursor, encode_cursor
 from app.models import Card, Clip, ReviewLog, Segment, User, Vocab, VocabState
-from app.providers.storage import ObjectStorage
+from app.providers.storage import Storage
 from app.schemas.cards import CardCreate, CardOut, DueCard, DueOut
 from app.services import srs
 from app.services.media import MediaError, cut_audio
@@ -36,7 +36,7 @@ class ReviewResult:
 
 
 class CardService:
-    def __init__(self, session: AsyncSession, settings: Settings, storage: ObjectStorage) -> None:
+    def __init__(self, session: AsyncSession, settings: Settings, storage: Storage) -> None:
         self.s = session
         self.settings = settings
         self.storage = storage

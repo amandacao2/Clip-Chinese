@@ -18,6 +18,17 @@ curl -fsS localhost:11435/api/chat -d '{"model":"smollm2:135m","stream":false,
 curl -fsS localhost:11435/api/embed -d '{"model":"all-minilm","input":["hello"]}' \
   | jq -e '.embeddings[0] | length == 384'
 
+docker run --rm -i --network host --entrypoint python clipzh/worker:local - <<'EOF'
+import asyncio
+
+from app.providers.llm import OllamaLlm
+
+llm = OllamaLlm("http://localhost:11435", "smollm2:135m")
+answer = asyncio.run(llm.complete("Be brief.", "Say hello.", max_tokens=16))
+print("Streamed:", answer)
+assert answer
+EOF
+
 echo "== Worker: PaddleOCR and faster-whisper on the demo clip"
 docker run --rm -i --entrypoint python clipzh/worker:local - <<'EOF'
 import asyncio

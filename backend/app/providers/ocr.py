@@ -207,6 +207,52 @@ def _join_words(words: list[str]) -> str:
     return out
 
 
+class AppleVisionOcr:
+    """The text recognition built into macOS. It runs on the Neural Engine, so it is fast and
+    needs no model download and hardly any memory."""
+
+    name = "apple-vision"
+
+    def __init__(self) -> None:
+        import objc
+        import Vision
+
+        self._pool: Any = objc.autorelease_pool
+        self._vision: Any = Vision
+
+    def read(self, frames: list[Path]) -> list[list[OcrLine]]:
+        return [self._read_one(f) for f in frames]
+
+    def _read_one(self, frame: Path) -> list[OcrLine]:
+        with self._pool():
+            request = self._vision.VNRecognizeTextRequest.alloc().init()
+            request.setRecognitionLevel_(self._vision.VNRequestTextRecognitionLevelAccurate)
+            request.setRecognitionLanguages_(["zh-Hans", "zh-Hant", "en-US"])
+            handler = self._vision.VNImageRequestHandler.alloc().initWithData_options_(
+                frame.read_bytes(), None
+            )
+            ok, error = handler.performRequests_error_([request], None)
+            if not ok:
+                log.warning("ocr_failed", frame=frame.name, error=str(error))
+                return []
+            lines = []
+            for found in request.results() or []:
+                best = found.topCandidates_(1)
+                if not best:
+                    continue
+                # Vision measures from the bottom left, OcrLine from the top left.
+                box = found.boundingBox()
+                x, y, w, h = box.origin.x, box.origin.y, box.size.width, box.size.height
+                lines.append(
+                    OcrLine(
+                        str(best[0].string()),
+                        float(best[0].confidence()),
+                        (x, 1 - y - h, x + w, 1 - y),
+                    )
+                )
+            return lines
+
+
 class NoOcr:
     """Disables OCR (audio-only deployments)."""
 

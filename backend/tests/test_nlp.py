@@ -5,7 +5,7 @@ from app.providers.llm import FakeLlm
 from app.services.dictionary import Dictionary, Entry, best_definition
 from app.services.nlp import Segmenter
 from app.services.pinyin_util import numbered_to_marks, sentence_pinyin, word_pinyin
-from app.services.translate import _parse, translate_lines
+from app.services.translate import _parse, translate_batch
 
 
 @pytest.mark.parametrize(
@@ -103,24 +103,24 @@ def test_best_definition_prefers_matching_pinyin() -> None:
     assert best_definition("X", "x", stub) == "real meaning"
 
 
-async def test_translate_lines_with_fake_llm() -> None:
-    out = await translate_lines(FakeLlm(), ["你好", "再见"])
+async def test_translate_batch_with_fake_llm() -> None:
+    out = await translate_batch(FakeLlm(), ["你好", "再见"])
     assert out == ["[EN] 你好", "[EN] 再见"]
     assert _parse('noise {"translations": ["a"]} trailing', 1) == ["a"]
     assert _parse(json.dumps({"translations": ["a"]}), 2) is None
     assert _parse("not json", 1) is None
 
 
-async def test_translate_lines_survives_provider_failure() -> None:
-    from app.core.errors import UpstreamError
+async def test_translate_batch_falls_back_to_single_lines() -> None:
+    class Merges:
+        """Joins lines together, and has no answer at all for one of them."""
 
-    class Down:
-        name = "down"
+        name = "merges"
 
-        async def complete(self, *a, **k) -> str:
-            raise UpstreamError("boom")
+        async def complete(self, system: str, user: str, **k: object) -> str:
+            return "sorry" if user == "1. 二" else json.dumps({"translations": ["one"]})
 
-    assert await translate_lines(Down(), ["你好"]) == [None]
+    assert await translate_batch(Merges(), ["一", "二", "三"]) == ["one", "", "one"]
 
 
 def test_segmenter_splits_non_dictionary_compounds() -> None:

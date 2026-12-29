@@ -48,11 +48,38 @@ async def test_ollama_request_shape() -> None:
     def handler(req: httpx.Request) -> httpx.Response:
         seen.update(json.loads(req.content))
         assert req.url.path == "/api/chat"
-        return httpx.Response(200, json={"message": {"content": '{"ok": 1}'}})
+        chunks = [{"message": {"content": '{"ok"'}}, {"message": {"content": ": 1}"}, "done": True}]
+        return httpx.Response(200, text="".join(json.dumps(c) + "\n" for c in chunks))
 
     p = OllamaLlm("http://ollama:11434", "qwen2.5:7b")
     p._client = _mock(handler)
     assert await p.complete("s", "u", json_mode=True) == '{"ok": 1}'
     assert seen["format"] == "json"
-    assert seen["stream"] is False
+    assert seen["stream"] is True
     assert p.name == "ollama/qwen2.5:7b"
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(404, json={"error": "model not found"}),
+        httpx.Response(200, text='{"error": "out of memory"}\n'),
+        httpx.Response(200, text='{"message": {"content": "half an ans"}}\n'),
+        httpx.Response(200, text="<html>"),
+    ],
+)
+async def test_ollama_failures_are_reported(response: httpx.Response) -> None:
+    p = OllamaLlm("http://ollama:11434", "m")
+    p._client = _mock(lambda req: response)
+    with pytest.raises(UpstreamError):
+        await p.complete("s", "u")
+
+
+async def test_ollama_not_running() -> None:
+    def refuse(req: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError("refused")
+
+    p = OllamaLlm("http://ollama:11434", "m")
+    p._client = _mock(refuse)
+    with pytest.raises(UpstreamError):
+        await p.complete("s", "u")
